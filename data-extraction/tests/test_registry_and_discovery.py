@@ -24,11 +24,19 @@ from data_extraction.registry import (
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "sources.yaml"
 
 
-def test_registry_loads_top_5_banks() -> None:
+def test_registry_loads_live_banks_and_top_5_curated() -> None:
     reg = load_registry(CONFIG_PATH)
-    codes = {b.code for b in reg.banks}
-    assert codes == {"HDFC", "ICICI", "SBI", "AXIS", "KOTAK"}
-    assert all(len(b.sitemaps) >= 1 for b in reg.banks)
+    codes = [b.code for b in reg.banks]
+    assert len(codes) == len(set(codes)) == 88
+    top5 = {"HDFC", "ICICI", "SBI", "AXIS", "KOTAK"}
+    assert top5.issubset(set(codes))
+    all_domains = [d.lower() for b in reg.banks for d in b.official_domains]
+    assert len(all_domains) == len(set(all_domains))
+    assert "mizuho.bank.in" not in all_domains
+    for code in top5:
+        bank = get_bank(reg, code)
+        assert len(bank.sitemaps) >= 1
+        assert len(bank.seed_sources) >= 1
 
 
 def test_official_domain_allowlist_and_sbi_split() -> None:

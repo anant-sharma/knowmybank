@@ -2,9 +2,13 @@
 # Authority precedence (highest -> lowest):
 #   mitc_pdf (100) > soc_pdf (95) > kfs_pdf (90) > official_terms_html (70) > product_html (50) > discovery_html (30)
 #
-# All 5 scheduled commercial banks have migrated their primary portals to the
-# RBI-mandated `.bank.in` domain. Legacy domains remain allowlisted solely so
-# redirects and older official MITC/SOC PDF links are still accepted.
+# All 88 live-resolving non-cooperative scheduled commercial, small finance,
+# payments, and foreign banks on the RBI-mandated `.bank.in` domain
+# (compiled 2026-12-31; cooperatives, RRBs, LABs, gov.bank.in, non-resolving
+# mizuho.bank.in, and secondary/UAT domains excluded). The top 5 banks keep
+# curated sitemaps, seed_sources, and legacy domain allowlists for redirects
+# and older official MITC/SOC PDF links. Verified HTTP 200 XML sitemaps are
+# configured for 43 of 88 banks (5 curated + 38 auto-discovered on 2026-12-31).
 #
 # Note: SBI (sbi.bank.in) and SBI Card (sbicard.com, a standalone card issuer)
 # are intentionally tracked as distinct official domains.
@@ -138,6 +142,510 @@ banks:
         source_type: product_html
         product_category: debit_card
         label: Kotak Debit Cards Overview
+
+  # --- Public Sector Bank (PSB) (11 additional) ---
+  - code: BOB
+    name: Bank of Baroda
+    official_domains:
+      - bankofbaroda.bank.in
+      - www.bankofbaroda.bank.in
+    sitemaps:
+      - https://bankofbaroda.bank.in/sitemap.xml
+  - code: BOI
+    name: Bank of India
+    official_domains:
+      - bankofindia.bank.in
+      - www.bankofindia.bank.in
+  - code: BOM
+    name: Bank of Maharashtra
+    official_domains:
+      - bankofmaharashtra.bank.in
+      - www.bankofmaharashtra.bank.in
+  - code: CANARA
+    name: Canara Bank
+    official_domains:
+      - canarabank.bank.in
+      - www.canarabank.bank.in
+    sitemaps:
+      - https://www.canarabank.bank.in/sitemap.xml
+  - code: CBI
+    name: Central Bank of India
+    official_domains:
+      - centralbank.bank.in
+      - www.centralbank.bank.in
+  - code: INDIAN
+    name: Indian Bank
+    official_domains:
+      - indianbank.bank.in
+      - www.indianbank.bank.in
+  - code: IOB
+    name: Indian Overseas Bank
+    official_domains:
+      - iob.bank.in
+      - www.iob.bank.in
+    sitemaps:
+      - https://iob.bank.in/sitemap.xml
+  - code: PSB
+    name: Punjab & Sind Bank
+    official_domains:
+      - punjabandsind.bank.in
+      - www.punjabandsind.bank.in
+    sitemaps:
+      - https://punjabandsind.bank.in/sitemap.xml
+  - code: PNB
+    name: Punjab National Bank
+    official_domains:
+      - pnb.bank.in
+      - www.pnb.bank.in
+    sitemaps:
+      - https://www.pnb.bank.in/sitemap.xml
+  - code: UCO
+    name: UCO Bank
+    official_domains:
+      - uco.bank.in
+      - www.uco.bank.in
+    sitemaps:
+      - https://www.uco.bank.in/sitemap.xml
+  - code: UNION
+    name: Union Bank of India
+    official_domains:
+      - unionbankofindia.bank.in
+      - www.unionbankofindia.bank.in
+    sitemaps:
+      - https://www.unionbankofindia.bank.in/sitemap.xml
+
+  # --- Private Sector Bank (17 additional) ---
+  - code: BANDHAN
+    name: Bandhan Bank
+    official_domains:
+      - bandhan.bank.in
+      - www.bandhan.bank.in
+    sitemaps:
+      - https://www.bandhan.bank.in/sitemap.xml
+  - code: CUB
+    name: City Union Bank
+    official_domains:
+      - cityunionbank.bank.in
+      - www.cityunionbank.bank.in
+    sitemaps:
+      - https://www.cityunionbank.bank.in/sitemap.xml
+  - code: CSB
+    name: CSB Bank
+    official_domains:
+      - csb.bank.in
+      - www.csb.bank.in
+    sitemaps:
+      - https://www.csb.bank.in/sitemap.xml
+  - code: DCB
+    name: DCB Bank
+    official_domains:
+      - dcb.bank.in
+      - www.dcb.bank.in
+    sitemaps:
+      - https://www.dcb.bank.in/sitemap.xml
+  - code: DHANLAXMI
+    name: Dhanlaxmi Bank
+    official_domains:
+      - dhan.bank.in
+      - www.dhan.bank.in
+  - code: FEDERAL
+    name: Federal Bank
+    official_domains:
+      - federal.bank.in
+      - www.federal.bank.in
+    sitemaps:
+      - https://www.federal.bank.in/sitemap.xml
+  - code: IDBI
+    name: IDBI Bank
+    official_domains:
+      - idbi.bank.in
+      - www.idbi.bank.in
+  - code: IDFCFIRST
+    name: IDFC FIRST Bank
+    official_domains:
+      - idfcfirst.bank.in
+      - www.idfcfirst.bank.in
+    sitemaps:
+      - https://www.idfcfirst.bank.in/sitemap-index.xml
+  - code: INDUSIND
+    name: IndusInd Bank
+    official_domains:
+      - indusind.bank.in
+      - www.indusind.bank.in
+    sitemaps:
+      - https://www.indusind.bank.in/sitemap.xml
+  - code: JKB
+    name: Jammu & Kashmir Bank
+    official_domains:
+      - jkb.bank.in
+      - www.jkb.bank.in
+  - code: KBL
+    name: Karnataka Bank
+    official_domains:
+      - karnatakabank.bank.in
+      - www.karnatakabank.bank.in
+    sitemaps:
+      - https://www.karnatakabank.bank.in/sitemap.xml
+  - code: KVB
+    name: Karur Vysya Bank
+    official_domains:
+      - kvb.bank.in
+      - www.kvb.bank.in
+  - code: NAINITAL
+    name: Nainital Bank
+    official_domains:
+      - nainitalbank.bank.in
+      - www.nainitalbank.bank.in
+    sitemaps:
+      - https://www.nainitalbank.bank.in/sitemap.xml
+  - code: RBL
+    name: RBL Bank
+    official_domains:
+      - rbl.bank.in
+      - www.rbl.bank.in
+    sitemaps:
+      - https://www.rbl.bank.in/sitemap.xml
+  - code: SIB
+    name: South Indian Bank
+    official_domains:
+      - southindianbank.bank.in
+      - www.southindianbank.bank.in
+  - code: TMB
+    name: Tamilnad Mercantile Bank
+    official_domains:
+      - tmb.bank.in
+      - www.tmb.bank.in
+    sitemaps:
+      - https://www.tmb.bank.in/sitemap.xml
+  - code: "YES"
+    name: YES Bank
+    official_domains:
+      - yes.bank.in
+      - www.yes.bank.in
+
+  # --- Small Finance Bank (SFB) (11 additional) ---
+  - code: AU
+    name: AU Small Finance Bank
+    official_domains:
+      - au.bank.in
+      - www.au.bank.in
+  - code: CAPITAL_SFB
+    name: Capital Small Finance Bank
+    official_domains:
+      - capital.bank.in
+      - www.capital.bank.in
+  - code: EQUITAS
+    name: Equitas Small Finance Bank
+    official_domains:
+      - equitas.bank.in
+      - www.equitas.bank.in
+  - code: ESAF
+    name: ESAF Small Finance Bank
+    official_domains:
+      - esaf.bank.in
+      - www.esaf.bank.in
+  - code: JANA
+    name: Jana Small Finance Bank
+    official_domains:
+      - jana.bank.in
+      - www.jana.bank.in
+    sitemaps:
+      - https://www.jana.bank.in/sitemap.xml
+  - code: SHIVALIK
+    name: Shivalik Small Finance Bank
+    official_domains:
+      - shivalik.bank.in
+      - www.shivalik.bank.in
+    sitemaps:
+      - https://shivalik.bank.in/sitemap.xml
+  - code: SLICE
+    name: slice Small Finance Bank
+    official_domains:
+      - slice.bank.in
+      - www.slice.bank.in
+    sitemaps:
+      - https://slice.bank.in/sitemap.xml
+  - code: SURYODAY
+    name: Suryoday Small Finance Bank
+    official_domains:
+      - suryoday.bank.in
+      - www.suryoday.bank.in
+    sitemaps:
+      - https://suryoday.bank.in/sitemap-0.xml
+  - code: UJJIVAN
+    name: Ujjivan Small Finance Bank
+    official_domains:
+      - ujjivansfb.bank.in
+      - www.ujjivansfb.bank.in
+    sitemaps:
+      - https://www.ujjivansfb.bank.in/sitemap.xml
+  - code: UNITY
+    name: Unity Small Finance Bank
+    official_domains:
+      - unity.bank.in
+      - www.unity.bank.in
+    sitemaps:
+      - https://unity.bank.in/sitemap.xml
+  - code: UTKARSH
+    name: Utkarsh Small Finance Bank
+    official_domains:
+      - utkarsh.bank.in
+      - www.utkarsh.bank.in
+    sitemaps:
+      - https://www.utkarsh.bank.in/sitemap.xml
+
+  # --- Payments Bank (6 additional) ---
+  - code: AIRTEL_PB
+    name: Airtel Payments Bank
+    official_domains:
+      - airtelpayments.bank.in
+      - www.airtelpayments.bank.in
+    sitemaps:
+      - https://www.airtelpayments.bank.in/sitemap.xml
+  - code: FINO
+    name: Fino Payments Bank
+    official_domains:
+      - fino.bank.in
+      - www.fino.bank.in
+  - code: IPPB
+    name: India Post Payments Bank
+    official_domains:
+      - ippbonline.bank.in
+      - www.ippbonline.bank.in
+    sitemaps:
+      - https://ippbonline.bank.in/sitemap.xml
+  - code: JIO_PB
+    name: Jio Payments Bank
+    official_domains:
+      - jiopayments.bank.in
+      - www.jiopayments.bank.in
+    sitemaps:
+      - https://www.jiopayments.bank.in/sitemap.xml
+  - code: NSDL_PB
+    name: NSDL Payments Bank
+    official_domains:
+      - nsdlpayments.bank.in
+      - www.nsdlpayments.bank.in
+  - code: PAYTM_PB
+    name: Paytm Payments Bank
+    official_domains:
+      - paytm.bank.in
+      - www.paytm.bank.in
+
+  # --- Foreign Bank (38 additional) ---
+  - code: AB_BANK
+    name: AB Bank Plc
+    official_domains:
+      - ab.bank.in
+      - www.ab.bank.in
+  - code: AMEX
+    name: American Express Banking Corp.
+    official_domains:
+      - americanexpress.bank.in
+      - www.americanexpress.bank.in
+  - code: ANZ
+    name: Australia and New Zealand Banking Group
+    official_domains:
+      - anz.bank.in
+      - www.anz.bank.in
+  - code: BOFA
+    name: Bank of America
+    official_domains:
+      - bankofamerica.bank.in
+      - www.bankofamerica.bank.in
+  - code: BBK
+    name: Bank of Bahrain and Kuwait
+    official_domains:
+      - bbkindia.bank.in
+      - www.bbkindia.bank.in
+    sitemaps:
+      - https://bbkindia.bank.in/wp-sitemap.xml
+  - code: BOC
+    name: Bank of China
+    official_domains:
+      - boc.bank.in
+      - www.boc.bank.in
+  - code: BARCLAYS
+    name: Barclays Bank Plc
+    official_domains:
+      - barclays.bank.in
+      - www.barclays.bank.in
+  - code: BNP
+    name: BNP Paribas
+    official_domains:
+      - bnpparibas.bank.in
+      - www.bnpparibas.bank.in
+    sitemaps:
+      - https://www.bnpparibas.bank.in/sitemap_index.xml
+  - code: CITI
+    name: Citibank N.A.
+    official_domains:
+      - citi.bank.in
+      - www.citi.bank.in
+  - code: CACIB
+    name: Credit Agricole CIB
+    official_domains:
+      - ca-cib.bank.in
+      - www.ca-cib.bank.in
+  - code: CTBC
+    name: CTBC Bank
+    official_domains:
+      - ctbcbank.bank.in
+      - www.ctbcbank.bank.in
+  - code: DBS
+    name: DBS Bank India
+    official_domains:
+      - dbs.bank.in
+      - www.dbs.bank.in
+    sitemaps:
+      - https://www.dbs.bank.in/digibank/in/sitemap-personal.xml
+      - https://www.dbs.bank.in/in/treasures/sitemap-treasures.xml
+      - https://www.dbs.bank.in/in/corporate/sitemap.xml
+  - code: DEUTSCHE
+    name: Deutsche Bank AG
+    official_domains:
+      - deutsche.bank.in
+      - www.deutsche.bank.in
+    sitemaps:
+      - https://www.deutsche.bank.in/sitemap.xml
+  - code: DOHA
+    name: Doha Bank
+    official_domains:
+      - dohabank.bank.in
+      - www.dohabank.bank.in
+  - code: ENBD
+    name: Emirates NBD Bank
+    official_domains:
+      - emiratesnbd.bank.in
+      - www.emiratesnbd.bank.in
+  - code: FAB
+    name: First Abu Dhabi Bank
+    official_domains:
+      - bankfab.bank.in
+      - www.bankfab.bank.in
+    sitemaps:
+      - https://www.bankfab.bank.in/sitemap.xml
+      - https://www.bankfab.bank.in/pdf-sitemap.xml
+  - code: HSBC
+    name: HSBC
+    official_domains:
+      - hsbc.bank.in
+      - www.hsbc.bank.in
+    sitemaps:
+      - https://www.hsbc.bank.in/sitemaps.xml
+  - code: IBK
+    name: Industrial Bank of Korea
+    official_domains:
+      - globalibk.bank.in
+      - www.globalibk.bank.in
+  - code: JPMORGAN
+    name: J.P. Morgan Chase Bank N.A.
+    official_domains:
+      - jpmorgan.bank.in
+      - www.jpmorgan.bank.in
+  - code: VTB
+    name: JSC VTB Bank
+    official_domains:
+      - vtb.bank.in
+      - www.vtb.bank.in
+  - code: KEB_HANA
+    name: KEB Hana Bank
+    official_domains:
+      - hana.bank.in
+      - www.hana.bank.in
+  - code: KOOKMIN
+    name: Kookmin Bank
+    official_domains:
+      - kbstar.bank.in
+      - www.kbstar.bank.in
+  - code: MASHREQ
+    name: Mashreqbank PSC
+    official_domains:
+      - mashreq.bank.in
+      - www.mashreq.bank.in
+  - code: MAYBANK
+    name: Maybank Indonesia
+    official_domains:
+      - maybank.bank.in
+      - www.maybank.bank.in
+  - code: MUFG
+    name: MUFG Bank
+    official_domains:
+      - mufg.bank.in
+      - www.mufg.bank.in
+  - code: NATWEST
+    name: NatWest Markets Plc
+    official_domains:
+      - natwestmarkets.bank.in
+      - www.natwestmarkets.bank.in
+  - code: NONGHYUP
+    name: NongHyup Bank
+    official_domains:
+      - nonghyup.bank.in
+      - www.nonghyup.bank.in
+  - code: QNB
+    name: Qatar National Bank
+    official_domains:
+      - qnb.bank.in
+      - www.qnb.bank.in
+    sitemaps:
+      - https://www.qnb.bank.in/sitemap.xml
+  - code: SBER
+    name: Sberbank
+    official_domains:
+      - sber.bank.in
+      - www.sber.bank.in
+    sitemaps:
+      - https://sber.bank.in/sitemap.xml
+  - code: SBM
+    name: SBM Bank India
+    official_domains:
+      - sbm.bank.in
+      - www.sbm.bank.in
+  - code: SHINHAN
+    name: Shinhan Bank
+    official_domains:
+      - shinhanbankindia.bank.in
+      - www.shinhanbankindia.bank.in
+  - code: SOCGEN
+    name: Societe Generale
+    official_domains:
+      - sgmarkets.bank.in
+      - www.sgmarkets.bank.in
+  - code: SONALI
+    name: Sonali Bank Plc
+    official_domains:
+      - sonali.bank.in
+      - www.sonali.bank.in
+  - code: SC
+    name: Standard Chartered Bank
+    official_domains:
+      - sc.bank.in
+      - www.sc.bank.in
+    sitemaps:
+      - https://www.sc.bank.in/sitemap.xml
+  - code: SMBC
+    name: Sumitomo Mitsui Banking Corporation
+    official_domains:
+      - smbc.bank.in
+      - www.smbc.bank.in
+    sitemaps:
+      - https://www.smbc.bank.in/sitemap_index.xml
+  - code: UBS
+    name: UBS AG
+    official_domains:
+      - ubs.bank.in
+      - www.ubs.bank.in
+  - code: UOB
+    name: United Overseas Bank
+    official_domains:
+      - uob.bank.in
+      - www.uob.bank.in
+  - code: WOORI
+    name: Woori Bank
+    official_domains:
+      - wooribank.bank.in
+      - www.wooribank.bank.in
 
 discovery_keywords:
   - mitc
