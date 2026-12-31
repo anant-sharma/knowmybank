@@ -1,0 +1,127 @@
+# Official Indian bank source registry for KnowMyBank Stage 1 (Data Extraction)
+# Authority precedence (highest -> lowest):
+#   mitc_pdf (100) > soc_pdf (95) > kfs_pdf (90) > official_terms_html (70) > product_html (50) > discovery_html (30)
+#
+# Note: SBI (sbi.co.in) and SBI Card (sbicard.com) are intentionally tracked as
+# distinct official domains.
+
+version: 1
+
+banks:
+  - code: HDFC
+    name: HDFC Bank
+    official_domains:
+      - hdfcbank.com
+      - www.hdfcbank.com
+    seed_sources:
+      - url: https://www.hdfcbank.com/personal/pay/cards/credit-cards
+        source_type: product_html
+        product_category: credit_card
+        label: HDFC Credit Cards Overview
+      - url: https://www.hdfcbank.com/personal/pay/cards/credit-cards/regalia-gold-credit-card
+        source_type: product_html
+        product_category: credit_card
+        product_hint: Regalia Gold Credit Card
+      - url: https://www.hdfcbank.com/personal/save/accounts/savings-accounts
+        source_type: product_html
+        product_category: savings_account
+        label: HDFC Savings Accounts Overview
+      - url: https://www.hdfcbank.com/personal/pay/cards/debit-cards
+        source_type: product_html
+        product_category: debit_card
+        label: HDFC Debit Cards Overview
+
+  - code: ICICI
+    name: ICICI Bank
+    official_domains:
+      - icicibank.com
+      - www.icicibank.com
+    seed_sources:
+      - url: https://www.icicibank.com/personal-banking/cards/credit-card
+        source_type: product_html
+        product_category: credit_card
+        label: ICICI Credit Cards Overview
+      - url: https://www.icicibank.com/personal-banking/account-deposit/savings-account
+        source_type: product_html
+        product_category: savings_account
+        label: ICICI Savings Accounts Overview
+      - url: https://www.icicibank.com/personal-banking/cards/debit-card
+        source_type: product_html
+        product_category: debit_card
+        label: ICICI Debit Cards Overview
+
+  - code: SBI
+    name: State Bank of India
+    official_domains:
+      - sbi.co.in
+      - www.sbi.co.in
+      - sbicard.com
+      - www.sbicard.com
+    seed_sources:
+      - url: https://www.sbicard.com/en/personal/credit-cards.page
+        source_type: product_html
+        product_category: credit_card
+        label: SBI Card Credit Cards Overview
+      - url: https://www.sbicard.com/en/personal/credit-cards/shopping/cashback-sbi-card.page
+        source_type: product_html
+        product_category: credit_card
+        product_hint: Cashback SBI Card
+      - url: https://sbi.co.in/web/personal-banking/accounts/saving-account
+        source_type: product_html
+        product_category: savings_account
+        label: SBI Savings Accounts Overview
+      - url: https://sbi.co.in/web/personal-banking/cards/debit-card
+        source_type: product_html
+        product_category: debit_card
+        label: SBI Debit Cards Overview
+
+  - code: AXIS
+    name: Axis Bank
+    official_domains:
+      - axisbank.com
+      - www.axisbank.com
+    seed_sources:
+      - url: https://www.axisbank.com/retail/cards/credit-card
+        source_type: product_html
+        product_category: credit_card
+        label: Axis Credit Cards Overview
+      - url: https://www.axisbank.com/retail/accounts/savings-account
+        source_type: product_html
+        product_category: savings_account
+        label: Axis Savings Accounts Overview
+      - url: https://www.axisbank.com/retail/cards/debit-card
+        source_type: product_html
+        product_category: debit_card
+        label: Axis Debit Cards Overview
+
+  - code: KOTAK
+    name: Kotak Mahindra Bank
+    official_domains:
+      - kotak.com
+      - www.kotak.com
+    seed_sources:
+      - url: https://www.kotak.com/en/personal-banking/cards/credit-cards.html
+        source_type: product_html
+        product_category: credit_card
+        label: Kotak Credit Cards Overview
+      - url: https://www.kotak.com/en/personal-banking/accounts/savings-account.html
+        source_type: product_html
+        product_category: savings_account
+        label: Kotak Savings Accounts Overview
+      - url: https://www.kotak.com/en/personal-banking/cards/debit-cards.html
+        source_type: product_html
+        product_category: debit_card
+        label: Kotak Debit Cards Overview
+
+discovery_keywords:
+  - mitc
+  - most-important-terms
+  - schedule-of-charges
+  - schedule_of_charges
+  - soc
+  - kfs
+  - key-fact-statement
+  - fees-and-charges
+  - service-charges
+  - tariff
+  - terms-and-conditions

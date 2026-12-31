@@ -1,0 +1,49 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "knowmybank-data-extraction"
+version = "0.1.0"
+description = "Standalone Indian bank scraping, PDF/MITC parsing, normalization, and Pinecone vector indexing pipeline for KnowMyBank."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx[http2]>=0.27.0",
+    "tenacity>=8.2.0",
+    "beautifulsoup4>=4.12.0",
+    "lxml>=5.2.0",
+    "markdownify>=0.13.1",
+    "trafilatura>=1.12.0",
+    "protego>=0.3.1",
+    "pymupdf>=1.24.0",
+    "pymupdf4llm>=0.0.17",
+    "pdfplumber>=0.11.0",
+    "pydantic>=2.7.0",
+    "pydantic-settings>=2.3.0",
+    "pyyaml>=6.0.1",
+    "typer>=0.12.0",
+    "rich>=13.7.0",
+    "numpy>=1.26.0",
+    "pinecone>=6.0.0",
+    "fastembed>=0.4.0",
+    "playwright>=1.48.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.2.0",
+    "pytest-asyncio>=0.23.0",
+    "respx>=0.21.0",
+    "reportlab>=4.2.0",
+]
+
+[project.scripts]
+kmb-extract = "data_extraction.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/data_extraction"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"

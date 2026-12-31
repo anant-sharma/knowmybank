@@ -1,0 +1,296 @@
+"""Polite async HTTP fetcher with robots.txt, rate limiting, WAF detection, and Playwright fallback.
+
+Anti-bot policy: CAPTCHAs, WAF challenges, and bot-protection pages are NEVER bypassed.
+They are marked as `blocked_manual_required` so the user can upload the official PDF/HTML manually.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from urllib.parse import urlparse, urlunparse
+
+import httpx
+from bs4 import BeautifulSoup
+from protego import Protego
+
+from data_extraction.config import Settings
+from data_extraction.models import CrawlStatus, FetchResult
+
+logger = logging.getLogger(__name__)
+
+_CHALLENGE_MARKERS = (
+    "verify you are human",
+    "checking your browser",
+    "cf-browser-verification",
+    "attention required! | cloudflare",
+    "captcha",
+    "recaptcha",
+    "hcaptcha",
+    "turnstile",
+    "akamai ghost",
+    "access denied",
+    "request unsuccessful. incapsula",
+    "pardon our interruption",
+    "enable javascript and cookies to continue",
+)
+
+
+def is_bot_challenge(status_code: int | None, html_text: str) -> bool:
+    """Detect WAF/CAPTCHA/anti-bot responses without attempting to bypass them."""
+    if status_code in {403, 429, 503}:
+        low = html_text.lower()
+        if any(marker in low for marker in _CHALLENGE_MARKERS) or status_code == 429:
+            return True
+    low = html_text[:20000].lower()
+    # Strong challenge signatures even on 200 responses
+    strong_markers = (
+        "verify you are human",
+        "cf-browser-verification",
+        "attention required! | cloudflare",
+        "request unsuccessful. incapsula",
+        "pardon our interruption",
+    )
+    if any(m in low for m in strong_markers):
+        return True
+    if ("g-recaptcha" in low or "h-captcha" in low or "cf-turnstile" in low) and len(
+        BeautifulSoup(html_text[:15000], "lxml").get_text(" ", strip=True)
+    ) < 500:
+        return True
+    return False
+
+
+def looks_like_empty_js_shell(content_type: str, raw_bytes: bytes) -> bool:
+    """Heuristic check for client-side SPA HTML shells needing JS rendering."""
+    if "html" not in content_type.lower() and not raw_bytes[:512].lstrip().startswith(
+        (b"<!doctype", b"<html", b"<!DOCTYPE", b"<HTML")
+    ):
+        return False
+    text = raw_bytes.decode("utf-8", errors="ignore")
+    if "<script" not in text.lower():
+        return False
+    soup = BeautifulSoup(text, "lxml")
+    for tag in soup(["script", "style", "noscript"]):
+        tag.decompose()
+    visible = soup.get_text(" ", strip=True)
+    return len(visible) < 250
+
+
+class PoliteFetcher:
+    """Async rate-limited fetcher respecting robots.txt with optional Playwright fallback."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self._domain_locks: dict[str, asyncio.Lock] = {}
+        self._last_request: dict[str, float] = {}
+        self._robots_cache: dict[str, Protego | None] = {}
+        self._min_interval = 1.0 / settings.rate_limit_rps
+
+    def _headers(self) -> dict[str, str]:
+        return {
+            "User-Agent": self.settings.user_agent,
+            "Accept": (
+                "text/html,application/xhtml+xml,application/pdf,"
+                "application/xml;q=0.9,*/*;q=0.8"
+            ),
+            "Accept-Language": "en-IN,en;q=0.9",
+        }
+
+    async def _rate_limit(self, url: str) -> None:
+        host = urlparse(url).netloc.lower()
+        lock = self._domain_locks.setdefault(host, asyncio.Lock())
+        async with lock:
+            now = time.monotonic()
+            last = self._last_request.get(host, 0.0)
+            wait = self._min_interval - (now - last)
+            if wait > 0:
+                await asyncio.sleep(wait)
+            self._last_request[host] = time.monotonic()
+
+    async def _is_allowed_by_robots(self, client: httpx.AsyncClient, url: str) -> bool:
+        if not self.settings.respect_robots_txt:
+            return True
+        parsed = urlparse(url)
+        origin = urlunparse((parsed.scheme, parsed.netloc, "", "", "", ""))
+        if origin not in self._robots_cache:
+            robots_url = f"{origin}/robots.txt"
+            try:
+                await self._rate_limit(robots_url)
+                resp = await client.get(robots_url, headers=self._headers(), follow_redirects=True)
+                if resp.status_code == 200 and resp.text.strip():
+                    self._robots_cache[origin] = Protego.parse(resp.text)
+                else:
+                    self._robots_cache[origin] = None
+            except httpx.HTTPError:
+                self._robots_cache[origin] = None
+
+        parser = self._robots_cache[origin]
+        if parser is None:
+            return True
+        return parser.can_fetch(url, self.settings.user_agent)
+
+    async def fetch(self, url: str) -> FetchResult:
+        """Fetch a URL politely using httpx, falling back to Playwright only for empty SPA shells."""
+        async with httpx.AsyncClient(
+            http2=True,
+            timeout=self.settings.request_timeout_seconds,
+            follow_redirects=True,
+        ) as client:
+            if not await self._is_allowed_by_robots(client, url):
+                logger.info("Blocked by robots.txt: %s", url)
+                return FetchResult(
+                    url=url,
+                    final_url=url,
+                    crawl_status=CrawlStatus.ROBOTS_DISALLOWED,
+                    error="Disallowed by robots.txt",
+                )
+
+            last_err: str | None = None
+            response: httpx.Response | None = None
+            for attempt in range(1, self.settings.max_retries + 1):
+                try:
+                    await self._rate_limit(url)
+                    response = await client.get(url, headers=self._headers())
+                    if response.status_code in {500, 502, 504} and attempt < self.settings.max_retries:
+                        await asyncio.sleep(2.0 * attempt)
+                        continue
+                    break
+                except httpx.HTTPError as exc:
+                    last_err = str(exc)
+                    if attempt < self.settings.max_retries:
+                        await asyncio.sleep(2.0 * attempt)
+
+            if response is None:
+                return FetchResult(
+                    url=url,
+                    final_url=url,
+                    crawl_status=CrawlStatus.FAILED,
+                    error=last_err or "Unknown HTTP error",
+                )
+
+            content_type = response.headers.get("content-type", "")
+            raw = response.content
+            final_url = str(response.url)
+            is_pdf = "application/pdf" in content_type.lower() or raw[:5] == b"%PDF-"
+
+            if not is_pdf:
+                preview = raw.decode("utf-8", errors="ignore")
+                if is_bot_challenge(response.status_code, preview):
+                    return FetchResult(
+                        url=url,
+                        final_url=final_url,
+                        status_code=response.status_code,
+                        content_type=content_type,
+                        raw_bytes=raw,
+                        fetch_method="httpx",
+                        crawl_status=CrawlStatus.BLOCKED_MANUAL_REQUIRED,
+                        error="Anti-bot / WAF / CAPTCHA gate detected; upload manually.",
+                    )
+
+            if response.status_code >= 400:
+                if response.status_code in {403, 429}:
+                    return FetchResult(
+                        url=url,
+                        final_url=final_url,
+                        status_code=response.status_code,
+                        content_type=content_type,
+                        raw_bytes=raw,
+                        fetch_method="httpx",
+                        crawl_status=CrawlStatus.BLOCKED_MANUAL_REQUIRED,
+                        error=f"HTTP {response.status_code}; manual upload recommended.",
+                    )
+                return FetchResult(
+                    url=url,
+                    final_url=final_url,
+                    status_code=response.status_code,
+                    content_type=content_type,
+                    raw_bytes=raw,
+                    fetch_method="httpx",
+                    crawl_status=CrawlStatus.FAILED,
+                    error=f"HTTP {response.status_code}",
+                )
+
+            if not is_pdf and self.settings.enable_playwright and looks_like_empty_js_shell(
+                content_type, raw
+            ):
+                logger.info("Detected empty JS shell; trying Playwright fallback for %s", url)
+                pw_result = await self._fetch_with_playwright(final_url)
+                if pw_result.crawl_status in {
+                    CrawlStatus.FETCHED,
+                    CrawlStatus.BLOCKED_MANUAL_REQUIRED,
+                }:
+                    return pw_result
+
+            return FetchResult(
+                url=url,
+                final_url=final_url,
+                status_code=response.status_code,
+                content_type=content_type,
+                raw_bytes=raw,
+                fetch_method="httpx",
+                crawl_status=CrawlStatus.FETCHED,
+            )
+
+    async def _fetch_with_playwright(self, url: str) -> FetchResult:
+        """Render a JS-heavy public page in headless Chromium without anti-bot bypass."""
+        try:
+            from playwright.async_api import async_playwright
+        except ImportError:
+            return FetchResult(
+                url=url,
+                final_url=url,
+                fetch_method="playwright",
+                crawl_status=CrawlStatus.FAILED,
+                error="Playwright is not installed.",
+            )
+
+        try:
+            async with async_playwright() as pw:
+                launch_kwargs: dict[str, object] = {"headless": True}
+                if self.settings.playwright_executable_path:
+                    launch_kwargs["executable_path"] = self.settings.playwright_executable_path
+                browser = await pw.chromium.launch(**launch_kwargs)
+                try:
+                    context = await browser.new_context(user_agent=self.settings.user_agent)
+                    page = await context.new_page()
+                    resp = await page.goto(
+                        url,
+                        wait_until="networkidle",
+                        timeout=self.settings.playwright_timeout_ms,
+                    )
+                    html = await page.content()
+                    status = resp.status if resp else None
+                    final_url = page.url
+                finally:
+                    await browser.close()
+
+            if is_bot_challenge(status, html):
+                return FetchResult(
+                    url=url,
+                    final_url=final_url,
+                    status_code=status,
+                    content_type="text/html; charset=utf-8",
+                    raw_bytes=html.encode("utf-8"),
+                    fetch_method="playwright",
+                    crawl_status=CrawlStatus.BLOCKED_MANUAL_REQUIRED,
+                    error="Anti-bot / CAPTCHA gate detected in browser; upload manually.",
+                )
+
+            return FetchResult(
+                url=url,
+                final_url=final_url,
+                status_code=status,
+                content_type="text/html; charset=utf-8",
+                raw_bytes=html.encode("utf-8"),
+                fetch_method="playwright",
+                crawl_status=CrawlStatus.FETCHED,
+            )
+        except Exception as exc:  # noqa: BLE001
+            return FetchResult(
+                url=url,
+                final_url=url,
+                fetch_method="playwright",
+                crawl_status=CrawlStatus.FAILED,
+                error=f"Playwright error: {exc}",
+            )
