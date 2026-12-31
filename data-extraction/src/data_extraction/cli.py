@@ -16,6 +16,7 @@ from data_extraction.embeddings import build_embedding_provider
 from data_extraction.models import ProductCategory, SourceType
 from data_extraction.pinecone_store import PineconeStore
 from data_extraction.pipeline import ExtractionPipeline
+from data_extraction.registry import get_bank
 
 app = typer.Typer(
     name="kmb-extract",
@@ -57,6 +58,12 @@ def crawl(
     bank: list[str] = typer.Option(
         None, "--bank", "-b", help="Bank code(s) to crawl (HDFC, ICICI, SBI, AXIS, KOTAK). Defaults to all."
     ),
+    from_sitemaps: bool = typer.Option(
+        False, "--from-sitemaps", help="Also discover URLs from configured bank sitemap.xml / sitemap-index.xml files."
+    ),
+    max_sitemap_urls: int = typer.Option(
+        20, "--max-sitemap-urls", help="Max discovered sitemap URLs to add per bank when --from-sitemaps is set."
+    ),
     follow_discovery: bool = typer.Option(
         False, "--follow-discovery", help="Also fetch same-domain MITC/SOC/KFS links discovered on seed pages."
     ),
@@ -64,7 +71,7 @@ def crawl(
         10, "--max-discovered", help="Max discovered links to follow per bank."
     ),
     max_urls: int | None = typer.Option(
-        None, "--max-urls", help="Limit seed URLs crawled per bank."
+        None, "--max-urls", help="Limit total URLs crawled per bank."
     ),
     dry_run: bool = typer.Option(
         False, "--dry-run", help="Archive and chunk locally without embedding or upserting to Pinecone."
@@ -82,6 +89,8 @@ def crawl(
         pipeline.crawl_banks(
             bank_codes=bank or None,
             follow_discovery=follow_discovery,
+            use_sitemaps=from_sitemaps,
+            max_sitemap_urls=max_sitemap_urls,
             max_discovered_per_bank=max_discovered,
             max_urls_per_bank=max_urls,
             dry_run=dry_run,
@@ -89,6 +98,73 @@ def crawl(
         )
     )
     _print_summaries(summaries)
+
+
+@app.command("discover")
+def discover(
+    bank: list[str] = typer.Option(
+        None, "--bank", "-b", help="Bank code(s) to discover from sitemaps. Defaults to all."
+    ),
+    max_urls: int = typer.Option(
+        50, "--max-urls", help="Max ranked URLs to return per bank."
+    ),
+    max_child_sitemaps: int = typer.Option(
+        15, "--max-child-sitemaps", help="Max child sitemaps to expand from a <sitemapindex>."
+    ),
+    use_robots: bool = typer.Option(
+        False, "--use-robots", help="Also discover Sitemap: URLs declared in robots.txt."
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Print JSON output."),
+    verbose: bool = typer.Option(False, "--verbose", "-v"),
+) -> None:
+    """Discover and rank official bank product/MITC/SOC URLs from sitemaps (no Pinecone writes)."""
+    _configure_logging(verbose)
+    settings = Settings()
+    pipeline = ExtractionPipeline(settings)
+    targets = (
+        [get_bank(pipeline.registry, code) for code in bank]
+        if bank
+        else list(pipeline.registry.banks)
+    )
+
+    async def _run() -> dict[str, list]:
+        out: dict[str, list] = {}
+        for b in targets:
+            out[b.code] = await pipeline.discover_from_sitemaps(
+                b,
+                max_urls=max_urls,
+                max_child_sitemaps=max_child_sitemaps,
+                use_robots=use_robots,
+            )
+        return out
+
+    results = asyncio.run(_run())
+    if as_json:
+        payload = {
+            code: [e.model_dump(mode="json") for e in entries]
+            for code, entries in results.items()
+        }
+        console.print_json(json.dumps(payload))
+        return
+
+    table = Table(title="Sitemap Discovery Results")
+    table.add_column("Bank", style="cyan")
+    table.add_column("Type", style="green")
+    table.add_column("Category")
+    table.add_column("Auth", justify="right")
+    table.add_column("LastMod")
+    table.add_column("URL")
+    for code, entries in results.items():
+        for entry in entries:
+            table.add_row(
+                code,
+                entry.source_type.value,
+                entry.product_category.value,
+                str(entry.authority_score),
+                entry.lastmod or "-",
+                entry.url,
+            )
+    console.print(table)
 
 
 @app.command("ingest-file")
@@ -209,7 +285,13 @@ def list_sources() -> None:
     table = Table(title="Configured Official Sources")
     table.add_column("Bank", style="cyan")
     table.add_column("Domains")
+    table.add_column("Sitemaps", justify="right")
     table.add_column("Seeds", justify="right")
     for b in pipeline.registry.banks:
-        table.add_row(b.code, ", ".join(b.official_domains), str(len(b.seed_sources)))
+        table.add_row(
+            b.code,
+            ", ".join(b.official_domains),
+            str(len(b.sitemaps)),
+            str(len(b.seed_sources)),
+        )
     console.print(table)

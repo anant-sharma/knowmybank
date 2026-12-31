@@ -57,10 +57,19 @@ class SeedSource(BaseModel):
     label: str | None = None
 
 
+class SitemapEntry(BaseModel):
+    url: str
+    lastmod: str | None = None
+    source_type: SourceType = SourceType.DISCOVERY_HTML
+    product_category: ProductCategory = ProductCategory.GENERAL
+    authority_score: int = 30
+
+
 class BankConfig(BaseModel):
     code: str
     name: str
     official_domains: list[str]
+    sitemaps: list[str] = Field(default_factory=list)
     seed_sources: list[SeedSource] = Field(default_factory=list)
 
 
@@ -68,6 +77,8 @@ class RegistryConfig(BaseModel):
     version: int = 1
     banks: list[BankConfig]
     discovery_keywords: list[str] = Field(default_factory=list)
+    sitemap_include_patterns: list[str] = Field(default_factory=list)
+    sitemap_exclude_patterns: list[str] = Field(default_factory=list)
 
 
 class FetchResult(BaseModel):

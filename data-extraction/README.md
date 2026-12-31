@@ -29,9 +29,15 @@ cp data-extraction/.env.example data-extraction/.env
 
 ### 3. Run commands independently
 
-List configured banks & official domains:
+List configured banks, official `.bank.in` domains, and sitemaps:
 ```bash
 docker run --rm knowmybank-data-extraction:latest list-sources
+```
+
+Discover & rank official product and MITC/SOC PDF URLs from sitemaps (supports `<sitemapindex>`, `robots.txt` lookup, and `<lastmod>`):
+```bash
+docker run --rm knowmybank-data-extraction:latest \
+  discover --bank HDFC --max-urls 20
 ```
 
 Dry-run crawl (fetch, parse, snapshot & chunk to local volume — no Pinecone key needed):
@@ -39,7 +45,7 @@ Dry-run crawl (fetch, parse, snapshot & chunk to local volume — no Pinecone ke
 docker run --rm \
   -v "$(pwd)/extraction-data:/data" \
   knowmybank-data-extraction:latest \
-  crawl --bank HDFC --max-urls 1 --dry-run
+  crawl --bank HDFC --from-sitemaps --max-sitemap-urls 5 --dry-run
 ```
 
 Full crawl + upsert embeddings to Pinecone:
@@ -62,7 +68,7 @@ docker run --rm \
     --bank HDFC \
     --category credit_card \
     --product-hint "Regalia Gold Credit Card" \
-    --source-url "https://www.hdfcbank.com/..."
+    --source-url "https://www.hdfc.bank.in/..."
 ```
 
 Batch-ingest a directory of PDFs/HTMLs:

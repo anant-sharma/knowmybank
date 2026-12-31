@@ -97,7 +97,7 @@ async def test_pipeline_marks_waf_block_without_bypass(tmp_path: Path) -> None:
     )
     bank = pipeline.registry.banks[0]
     seed = SeedSource(
-        url="https://www.hdfcbank.com/personal/pay/cards/credit-cards",
+        url="https://www.hdfc.bank.in/credit-cards",
         source_type=SourceType.PRODUCT_HTML,
         product_category=ProductCategory.CREDIT_CARD,
     )

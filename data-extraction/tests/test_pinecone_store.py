@@ -54,7 +54,7 @@ def _sample_chunk(idx: int) -> NormalizedChunk:
         doc_id="hdfc-abc",
         content_sha256="hash",
         bank_code="HDFC",
-        source_url="https://www.hdfcbank.com/mitc.pdf",
+        source_url="https://www.hdfc.bank.in/mitc.pdf",
         source_type=SourceType.MITC_PDF,
         product_category=ProductCategory.CREDIT_CARD,
         page_number=1,

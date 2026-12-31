@@ -1,14 +1,22 @@
-"""Same-domain link and sitemap discovery for official bank MITC/SOC/KFS documents."""
+"""Same-domain link, robots.txt, and sitemap/sitemapindex discovery for official Indian banks."""
 
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
 from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
-from data_extraction.models import BankConfig, ProductCategory, SeedSource, SourceType
+from data_extraction.models import (
+    BankConfig,
+    ProductCategory,
+    SeedSource,
+    SitemapEntry,
+    SourceType,
+)
 from data_extraction.registry import (
+    authority_score_for,
     canonicalize_url,
     infer_product_category,
     infer_source_type,
@@ -31,6 +39,13 @@ _SKIP_EXTENSIONS = (
     ".mp3",
     ".zip",
 )
+
+_ROBOTS_SITEMAP_RE = re.compile(r"(?im)^\s*sitemap\s*:\s*(\S+)\s*$")
+
+
+def _matches_any(value: str, patterns: list[str]) -> bool:
+    low = value.lower()
+    return any(p.lower() in low for p in patterns if p)
 
 
 def extract_relevant_links(
@@ -74,37 +89,154 @@ def extract_relevant_links(
     return results
 
 
+def extract_robots_sitemaps(robots_text: str, bank: BankConfig) -> list[str]:
+    """Extract official-domain Sitemap: declarations from a bank's robots.txt."""
+    seen: set[str] = set()
+    sitemaps: list[str] = []
+    for match in _ROBOTS_SITEMAP_RE.finditer(robots_text):
+        candidate = canonicalize_url(match.group(1))
+        if candidate not in seen and is_official_url(candidate, bank):
+            seen.add(candidate)
+            sitemaps.append(candidate)
+    return sitemaps
+
+
+def is_sitemap_index(xml_bytes: bytes) -> bool:
+    """Return True if the XML root element is a <sitemapindex>."""
+    try:
+        root = ET.fromstring(xml_bytes.lstrip())
+    except ET.ParseError:
+        return False
+    return root.tag.endswith("sitemapindex")
+
+
+def parse_sitemap_index(
+    xml_bytes: bytes,
+    bank: BankConfig,
+    *,
+    exclude_patterns: list[str] | None = None,
+    max_sitemaps: int = 20,
+) -> list[str]:
+    """Parse a <sitemapindex> XML document and return non-excluded official child sitemap URLs."""
+    try:
+        root = ET.fromstring(xml_bytes.lstrip())
+    except ET.ParseError:
+        return []
+    if not root.tag.endswith("sitemapindex"):
+        return []
+
+    excludes = exclude_patterns or []
+    seen: set[str] = set()
+    children: list[str] = []
+
+    for node in root:
+        if not node.tag.endswith("sitemap"):
+            continue
+        loc_el = next((c for c in node if c.tag.endswith("loc") and c.text), None)
+        if loc_el is None or not loc_el.text:
+            continue
+        candidate = canonicalize_url(loc_el.text)
+        if candidate in seen or not is_official_url(candidate, bank):
+            continue
+        if excludes and _matches_any(candidate, excludes):
+            continue
+        seen.add(candidate)
+        children.append(candidate)
+        if len(children) >= max_sitemaps:
+            break
+
+    return children
+
+
+def extract_sitemap_entries(
+    xml_bytes: bytes,
+    bank: BankConfig,
+    keywords: list[str],
+    *,
+    include_patterns: list[str] | None = None,
+    exclude_patterns: list[str] | None = None,
+    max_urls: int = 200,
+) -> list[SitemapEntry]:
+    """Parse a <urlset> XML sitemap into typed, filtered SitemapEntry objects with <lastmod>."""
+    try:
+        root = ET.fromstring(xml_bytes.lstrip())
+    except ET.ParseError:
+        return []
+
+    includes = [*(keywords or []), *(include_patterns or [])]
+    excludes = exclude_patterns or []
+    seen: set[str] = set()
+    entries: list[SitemapEntry] = []
+
+    for node in root:
+        if not node.tag.endswith("url"):
+            continue
+        loc_el = next((c for c in node if c.tag.endswith("loc") and c.text), None)
+        if loc_el is None or not loc_el.text:
+            continue
+        candidate = canonicalize_url(loc_el.text)
+        if candidate in seen or not is_official_url(candidate, bank):
+            continue
+
+        path_low = urlparse(candidate).path.lower()
+        if path_low.endswith(_SKIP_EXTENSIONS):
+            continue
+        if excludes and _matches_any(candidate, excludes):
+            continue
+
+        is_pdf = path_low.endswith(".pdf") or ".pdf?" in candidate.lower()
+        matches_include = _matches_any(candidate, includes)
+        # Accept PDFs only if they match banking keywords/include patterns to skip random brochures,
+        # or accept any matching HTML/PDF page.
+        if not matches_include:
+            continue
+
+        lastmod_el = next((c for c in node if c.tag.endswith("lastmod") and c.text), None)
+        lastmod = lastmod_el.text.strip() if lastmod_el is not None and lastmod_el.text else None
+
+        source_type = infer_source_type(
+            candidate,
+            content_type="application/pdf" if is_pdf else "text/html",
+            fallback=SourceType.PRODUCT_HTML,
+        )
+        category = infer_product_category(candidate, fallback=ProductCategory.GENERAL)
+        seen.add(candidate)
+        entries.append(
+            SitemapEntry(
+                url=candidate,
+                lastmod=lastmod,
+                source_type=source_type,
+                product_category=category,
+                authority_score=authority_score_for(source_type),
+            )
+        )
+        if len(entries) >= max_urls:
+            break
+
+    return entries
+
+
 def parse_sitemap_xml(
     xml_bytes: bytes,
     bank: BankConfig,
     keywords: list[str],
     *,
+    include_patterns: list[str] | None = None,
+    exclude_patterns: list[str] | None = None,
     max_urls: int = 200,
 ) -> list[str]:
     """Parse sitemap XML and return matching official bank URLs."""
-    try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError:
-        return []
-
-    kw_lower = [k.lower() for k in keywords]
-    seen: set[str] = set()
-    urls: list[str] = []
-
-    for elem in root.iter():
-        if not elem.tag.endswith("loc") or not elem.text:
-            continue
-        candidate = canonicalize_url(elem.text)
-        if candidate in seen or not is_official_url(candidate, bank):
-            continue
-        low = candidate.lower()
-        if low.endswith(".pdf") or any(k in low for k in kw_lower):
-            seen.add(candidate)
-            urls.append(candidate)
-            if len(urls) >= max_urls:
-                break
-
-    return urls
+    return [
+        entry.url
+        for entry in extract_sitemap_entries(
+            xml_bytes,
+            bank,
+            keywords,
+            include_patterns=include_patterns,
+            exclude_patterns=exclude_patterns,
+            max_urls=max_urls,
+        )
+    ]
 
 
 def urls_to_seed_sources(
@@ -119,3 +251,15 @@ def urls_to_seed_sources(
         cat = infer_product_category(url, fallback=default_category)
         seeds.append(SeedSource(url=url, source_type=st, product_category=cat))
     return seeds
+
+
+def sitemap_entries_to_seed_sources(entries: list[SitemapEntry]) -> list[SeedSource]:
+    """Convert SitemapEntry items into typed SeedSource objects."""
+    return [
+        SeedSource(
+            url=entry.url,
+            source_type=entry.source_type,
+            product_category=entry.product_category,
+        )
+        for entry in entries
+    ]

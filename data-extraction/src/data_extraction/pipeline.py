@@ -6,7 +6,14 @@ import logging
 from pathlib import Path
 
 from data_extraction.config import Settings
-from data_extraction.discovery import urls_to_seed_sources
+from data_extraction.discovery import (
+    extract_robots_sitemaps,
+    extract_sitemap_entries,
+    is_sitemap_index,
+    parse_sitemap_index,
+    sitemap_entries_to_seed_sources,
+    urls_to_seed_sources,
+)
 from data_extraction.embeddings import EmbeddingProvider, build_embedding_provider
 from data_extraction.fetcher import PoliteFetcher
 from data_extraction.models import (
@@ -16,6 +23,7 @@ from data_extraction.models import (
     ParsedDocument,
     ProductCategory,
     SeedSource,
+    SitemapEntry,
     SourceType,
 )
 from data_extraction.normalizer import chunk_document
@@ -315,17 +323,102 @@ class ExtractionPipeline:
 
         return self._index_parsed_document(doc, raw_bytes, dry_run=dry_run, force=force)
 
+    async def discover_from_sitemaps(
+        self,
+        bank: BankConfig,
+        *,
+        max_urls: int = 100,
+        max_child_sitemaps: int = 15,
+        use_robots: bool = False,
+    ) -> list[SitemapEntry]:
+        """Discover official banking URLs from configured sitemaps (supports <sitemapindex>)."""
+        sitemap_urls: list[str] = list(bank.sitemaps)
+        if use_robots:
+            seen_origins: set[str] = set()
+            for domain in bank.official_domains:
+                base = domain if domain.startswith("www.") else f"www.{domain}"
+                # Check direct domain and www only once per base domain
+                bare = domain.removeprefix("www.")
+                if bare in seen_origins:
+                    continue
+                seen_origins.add(bare)
+                robots_res = await self.fetcher.fetch(f"https://{base}/robots.txt")
+                if robots_res.crawl_status == CrawlStatus.FETCHED and robots_res.raw_bytes:
+                    for found in extract_robots_sitemaps(
+                        robots_res.raw_bytes.decode("utf-8", errors="ignore"), bank
+                    ):
+                        if found not in sitemap_urls:
+                            sitemap_urls.append(found)
+
+        queue: list[tuple[str, int]] = [(u, 0) for u in sitemap_urls]
+        visited_sitemaps: set[str] = set()
+        collected: dict[str, SitemapEntry] = {}
+        child_count = 0
+
+        while queue and len(collected) < max_urls:
+            sm_url, depth = queue.pop(0)
+            canon = canonicalize_url(sm_url)
+            if canon in visited_sitemaps or not is_official_url(canon, bank):
+                continue
+            visited_sitemaps.add(canon)
+
+            res = await self.fetcher.fetch(canon)
+            if res.crawl_status != CrawlStatus.FETCHED or not res.raw_bytes:
+                logger.warning(
+                    "Sitemap fetch skipped (%s) for %s: %s",
+                    res.crawl_status.value,
+                    canon,
+                    res.error or "",
+                )
+                continue
+
+            if is_sitemap_index(res.raw_bytes) and depth == 0:
+                children = parse_sitemap_index(
+                    res.raw_bytes,
+                    bank,
+                    exclude_patterns=self.registry.sitemap_exclude_patterns,
+                    max_sitemaps=max_child_sitemaps,
+                )
+                for child in children:
+                    if child not in visited_sitemaps and child_count < max_child_sitemaps:
+                        queue.append((child, depth + 1))
+                        child_count += 1
+                continue
+
+            entries = extract_sitemap_entries(
+                res.raw_bytes,
+                bank,
+                self.registry.discovery_keywords,
+                include_patterns=self.registry.sitemap_include_patterns,
+                exclude_patterns=self.registry.sitemap_exclude_patterns,
+                max_urls=5000,
+            )
+            for entry in entries:
+                existing = collected.get(entry.url)
+                if existing is None or (entry.lastmod and not existing.lastmod):
+                    collected[entry.url] = entry
+
+        # Sort highest-authority docs (MITC/SOC/KFS PDFs) first, then by most recent lastmod
+        ranked = sorted(
+            collected.values(),
+            key=lambda e: (e.authority_score, e.lastmod or ""),
+            reverse=True,
+        )
+        return ranked[:max_urls]
+
     async def crawl_banks(
         self,
         *,
         bank_codes: list[str] | None = None,
         follow_discovery: bool = False,
+        use_sitemaps: bool = False,
+        max_sitemap_urls: int = 20,
         max_discovered_per_bank: int = 10,
         max_urls_per_bank: int | None = None,
         dry_run: bool = False,
         force: bool = False,
     ) -> list[IngestionSummary]:
-        """Crawl configured seed URLs (and optionally discovered MITC/SOC PDFs) for selected banks."""
+        """Crawl configured seed URLs and/or sitemaps (plus optional MITC/SOC link discovery)."""
         targets = (
             [get_bank(self.registry, code) for code in bank_codes]
             if bank_codes
@@ -335,6 +428,16 @@ class ExtractionPipeline:
 
         for bank in targets:
             seeds = list(bank.seed_sources)
+            if use_sitemaps:
+                sm_entries = await self.discover_from_sitemaps(
+                    bank, max_urls=max_sitemap_urls
+                )
+                sm_seeds = sitemap_entries_to_seed_sources(sm_entries)
+                existing_urls = {canonicalize_url(s.url) for s in seeds}
+                for sm_seed in sm_seeds:
+                    if canonicalize_url(sm_seed.url) not in existing_urls:
+                        seeds.append(sm_seed)
+                        existing_urls.add(canonicalize_url(sm_seed.url))
             if max_urls_per_bank is not None:
                 seeds = seeds[:max_urls_per_bank]
             seen_urls = {canonicalize_url(s.url) for s in seeds}

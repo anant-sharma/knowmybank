@@ -35,7 +35,7 @@ def test_parse_html_preserves_markdown_table() -> None:
         html,
         doc_id="hdfc-test1",
         bank=hdfc,
-        source_url="https://www.hdfcbank.com/personal/pay/cards/credit-cards/regalia-gold",
+        source_url="https://www.hdfc.bank.in/credit-cards/regalia-gold-credit-card",
         source_type=SourceType.PRODUCT_HTML,
         product_category=ProductCategory.CREDIT_CARD,
         discovery_keywords=reg.discovery_keywords,
@@ -45,7 +45,7 @@ def test_parse_html_preserves_markdown_table() -> None:
     assert "| Annual Fee | Rs. 2,500 + GST |" in doc.pages[0].markdown
     assert doc.effective_date == "01/04/2026"
     assert "console.log" not in doc.pages[0].markdown
-    assert "https://www.hdfcbank.com/content/regalia-gold-mitc.pdf" in doc.discovered_links
+    assert "https://www.hdfc.bank.in/content/regalia-gold-mitc.pdf" in doc.discovered_links
 
 
 def test_parse_pdf_multipage_preserves_page_numbers() -> None:

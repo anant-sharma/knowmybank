@@ -17,7 +17,7 @@ Example accidental PAN ABCDE1234F should never enter vector metadata.
     doc = ParsedDocument(
         doc_id="axis-1234",
         bank_code="AXIS",
-        source_url="https://www.axisbank.com/soc.pdf",
+        source_url="https://www.axis.bank.in/soc.pdf",
         source_type=SourceType.SOC_PDF,
         product_category=ProductCategory.SAVINGS_ACCOUNT,
         title="Axis SOC",
@@ -52,7 +52,7 @@ def test_chunk_document_repeats_markdown_table_header_on_split() -> None:
     doc = ParsedDocument(
         doc_id="hdfc-tbl",
         bank_code="HDFC",
-        source_url="https://www.hdfcbank.com/soc.pdf",
+        source_url="https://www.hdfc.bank.in/soc.pdf",
         source_type=SourceType.SOC_PDF,
         product_category=ProductCategory.CREDIT_CARD,
         content_sha256="1111222233334444",
