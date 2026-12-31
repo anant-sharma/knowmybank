@@ -45,16 +45,25 @@ docker run --rm ghcr.io/anant-sharma/knowmybank:data-extraction \
 Dry-run crawl (fetch, parse, snapshot & chunk to local volume — no Pinecone key needed):
 ```bash
 docker run --rm \
-  -v "$(pwd)/extraction-data:/data" \
+  -v knowmybank-extraction-data:/data \
   ghcr.io/anant-sharma/knowmybank:data-extraction \
   crawl --bank HDFC --from-sitemaps --max-sitemap-urls 5 --dry-run
 ```
 
-Full crawl + upsert embeddings to Pinecone:
+Full one-command extraction across all 5 banks (sitemaps + link discovery + snapshots + Pinecone upsert):
 ```bash
 docker run --rm \
   --env-file data-extraction/.env \
-  -v "$(pwd)/extraction-data:/data" \
+  -v knowmybank-extraction-data:/data \
+  ghcr.io/anant-sharma/knowmybank:data-extraction \
+  crawl --from-sitemaps --max-sitemap-urls 50 --follow-discovery --max-discovered 25
+```
+
+Full crawl + upsert embeddings to Pinecone (selected banks):
+```bash
+docker run --rm \
+  --env-file data-extraction/.env \
+  -v knowmybank-extraction-data:/data \
   ghcr.io/anant-sharma/knowmybank:data-extraction \
   crawl --bank HDFC --bank SBI --follow-discovery --max-discovered 5
 ```
@@ -63,7 +72,7 @@ Ingest a manually downloaded official MITC/SOC PDF (ideal when a bank portal has
 ```bash
 docker run --rm \
   --env-file data-extraction/.env \
-  -v "$(pwd)/extraction-data:/data" \
+  -v knowmybank-extraction-data:/data \
   -v "$(pwd)/pdfs:/pdfs:ro" \
   ghcr.io/anant-sharma/knowmybank:data-extraction \
   ingest-file /pdfs/hdfc_regalia_gold_mitc.pdf \
@@ -77,7 +86,7 @@ Batch-ingest a directory of PDFs/HTMLs:
 ```bash
 docker run --rm \
   --env-file data-extraction/.env \
-  -v "$(pwd)/extraction-data:/data" \
+  -v knowmybank-extraction-data:/data \
   -v "$(pwd)/pdfs:/pdfs:ro" \
   ghcr.io/anant-sharma/knowmybank:data-extraction \
   ingest-dir /pdfs --bank ICICI
@@ -87,7 +96,7 @@ Query Pinecone to verify indexed vectors:
 ```bash
 docker run --rm \
   --env-file data-extraction/.env \
-  -v "$(pwd)/extraction-data:/data" \
+  -v knowmybank-extraction-data:/data \
   ghcr.io/anant-sharma/knowmybank:data-extraction \
   query "forex markup fee GST on Regalia Gold" --bank HDFC --top-k 5
 ```
@@ -96,7 +105,7 @@ Check local manifest + Pinecone index stats:
 ```bash
 docker run --rm \
   --env-file data-extraction/.env \
-  -v "$(pwd)/extraction-data:/data" \
+  -v knowmybank-extraction-data:/data \
   ghcr.io/anant-sharma/knowmybank:data-extraction \
   stats --pinecone
 ```
