@@ -40,7 +40,17 @@ env:
 
 jobs:
   build-and-push:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
 
     steps:
       - name: Checkout repository (SHA-256 compatible)
@@ -64,17 +74,40 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push image
+      - name: Build and push (${{ matrix.platform }})
         uses: docker/build-push-action@v7
         with:
           context: ./data-extraction
           file: ./data-extraction/Dockerfile
+          platforms: ${{ matrix.platform }}
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:data-extraction
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:data-extraction-${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:data-extraction-${{ matrix.arch }}
           build-args: |
             INSTALL_PLAYWRIGHT=${{ github.event.inputs.install_playwright || 'true' }}
             PRELOAD_FASTEMBED=${{ github.event.inputs.preload_fastembed || 'false' }}
-          cache-from: type=gha,scope=data-extraction
-          cache-to: type=gha,scope=data-extraction,mode=max
+          cache-from: type=gha,scope=data-extraction-${{ matrix.arch }}
+          cache-to: type=gha,scope=data-extraction-${{ matrix.arch }},mode=max
+
+  merge-manifest:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create and push multi-arch manifest
+        run: |
+          docker buildx imagetools create \
+            -t "${REGISTRY}/${IMAGE_NAME}:data-extraction" \
+            "${REGISTRY}/${IMAGE_NAME}:data-extraction-amd64" \
+            "${REGISTRY}/${IMAGE_NAME}:data-extraction-arm64"
+          docker buildx imagetools inspect "${REGISTRY}/${IMAGE_NAME}:data-extraction"
