@@ -31,6 +31,8 @@ cp data-extraction/.env.example data-extraction/.env
 
 ### 3. Run commands independently
 
+> **Storage note:** Commands bind-mount a host `extracted-data/` folder (git-ignored) to `/data` inside the container, holding `manifest.sqlite3`, `snapshots/`, and `models/`. Always run `mkdir -p extracted-data` first and pass `--user "$(id -u):$(id -g)"` so Docker does not create a `root`-owned folder and files remain owned by your user across Linux/macOS hosts. `-e HOME=/tmp` ensures compatibility even with older pulled images.
+
 List configured banks, official `.bank.in` domains, and sitemaps:
 ```bash
 docker run --rm ghcr.io/anant-sharma/knowmybank:data-extraction list-sources
@@ -42,37 +44,49 @@ docker run --rm ghcr.io/anant-sharma/knowmybank:data-extraction \
   discover --bank HDFC --max-urls 20
 ```
 
-Dry-run crawl (fetch, parse, snapshot & chunk to local volume — no Pinecone key needed):
+Dry-run crawl (fetch, parse, snapshot & chunk to `extracted-data/` — no Pinecone key needed):
 ```bash
+mkdir -p extracted-data
 docker run --rm \
-  -v knowmybank-extraction-data:/data \
+  --user "$(id -u):$(id -g)" \
+  -e HOME=/tmp \
+  -v "$(pwd)/extracted-data:/data" \
   ghcr.io/anant-sharma/knowmybank:data-extraction \
   crawl --bank HDFC --from-sitemaps --max-sitemap-urls 5 --dry-run
 ```
 
 Full one-command extraction across all 5 banks (sitemaps + link discovery + snapshots + Pinecone upsert):
 ```bash
+mkdir -p extracted-data
 docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  -e HOME=/tmp \
   --env-file data-extraction/.env \
-  -v knowmybank-extraction-data:/data \
+  -v "$(pwd)/extracted-data:/data" \
   ghcr.io/anant-sharma/knowmybank:data-extraction \
   crawl --from-sitemaps --max-sitemap-urls 50 --follow-discovery --max-discovered 25
 ```
 
 Full crawl + upsert embeddings to Pinecone (selected banks):
 ```bash
+mkdir -p extracted-data
 docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  -e HOME=/tmp \
   --env-file data-extraction/.env \
-  -v knowmybank-extraction-data:/data \
+  -v "$(pwd)/extracted-data:/data" \
   ghcr.io/anant-sharma/knowmybank:data-extraction \
   crawl --bank HDFC --bank SBI --follow-discovery --max-discovered 5
 ```
 
 Ingest a manually downloaded official MITC/SOC PDF (ideal when a bank portal has a WAF):
 ```bash
+mkdir -p extracted-data
 docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  -e HOME=/tmp \
   --env-file data-extraction/.env \
-  -v knowmybank-extraction-data:/data \
+  -v "$(pwd)/extracted-data:/data" \
   -v "$(pwd)/pdfs:/pdfs:ro" \
   ghcr.io/anant-sharma/knowmybank:data-extraction \
   ingest-file /pdfs/hdfc_regalia_gold_mitc.pdf \
@@ -84,9 +98,12 @@ docker run --rm \
 
 Batch-ingest a directory of PDFs/HTMLs:
 ```bash
+mkdir -p extracted-data
 docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  -e HOME=/tmp \
   --env-file data-extraction/.env \
-  -v knowmybank-extraction-data:/data \
+  -v "$(pwd)/extracted-data:/data" \
   -v "$(pwd)/pdfs:/pdfs:ro" \
   ghcr.io/anant-sharma/knowmybank:data-extraction \
   ingest-dir /pdfs --bank ICICI
@@ -94,18 +111,24 @@ docker run --rm \
 
 Query Pinecone to verify indexed vectors:
 ```bash
+mkdir -p extracted-data
 docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  -e HOME=/tmp \
   --env-file data-extraction/.env \
-  -v knowmybank-extraction-data:/data \
+  -v "$(pwd)/extracted-data:/data" \
   ghcr.io/anant-sharma/knowmybank:data-extraction \
   query "forex markup fee GST on Regalia Gold" --bank HDFC --top-k 5
 ```
 
 Check local manifest + Pinecone index stats:
 ```bash
+mkdir -p extracted-data
 docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  -e HOME=/tmp \
   --env-file data-extraction/.env \
-  -v knowmybank-extraction-data:/data \
+  -v "$(pwd)/extracted-data:/data" \
   ghcr.io/anant-sharma/knowmybank:data-extraction \
   stats --pinecone
 ```

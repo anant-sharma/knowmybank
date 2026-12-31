@@ -9,6 +9,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    HOME=/tmp \
+    XDG_CONFIG_HOME=/tmp/.config \
+    XDG_CACHE_HOME=/tmp/.cache \
     DATA_DIR=/data \
     SNAPSHOT_DIR=/data/snapshots \
     MANIFEST_DB_PATH=/data/manifest.sqlite3 \
@@ -52,8 +55,6 @@ RUN useradd --create-home --shell /bin/bash appuser && \
     chown -R appuser:appuser /app /data
 
 USER appuser
-
-VOLUME ["/data"]
 
 ENTRYPOINT ["kmb-extract"]
 CMD ["--help"]
