@@ -67,6 +67,19 @@ class SnapshotStore:
             row = conn.execute("SELECT * FROM documents WHERE doc_id = ?", (doc_id,)).fetchone()
             return dict(row) if row else None
 
+    def find_indexed_by_sha256(self, bank_code: str, content_sha256: str) -> dict[str, Any] | None:
+        """Return an already-indexed document for the same bank with identical content bytes."""
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM documents
+                WHERE bank_code = ? AND latest_sha256 = ? AND vectors_upserted > 0
+                LIMIT 1
+                """,
+                (bank_code.upper(), content_sha256),
+            ).fetchone()
+            return dict(row) if row else None
+
     def is_unchanged(self, doc_id: str, content_sha256: str) -> bool:
         existing = self.get_document(doc_id)
         return bool(

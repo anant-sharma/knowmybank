@@ -179,6 +179,44 @@ sitemap_exclude_patterns:
   - /hindi
   - /hi/
   - hindi-sitemap
+  - /malayalam
+  - /kannada
+  - /tamil
+  - /telugu
+  - /marathi
+  - /gujarati
+  - /bengali
+  - /punjabi
+  - /odia
+  - /oriya
+  - /assamese
+  - /urdu
+  - -hindi
+  - _hindi
+  - -malayalam
+  - _malayalam
+  - -kannada
+  - _kannada
+  - -tamil
+  - _tamil
+  - -telugu
+  - _telugu
+  - -marathi
+  - _marathi
+  - -gujarati
+  - _gujarati
+  - -bengali
+  - _bengali
+  - -punjabi
+  - _punjabi
+  - -odia
+  - _odia
+  - -oriya
+  - _oriya
+  - -assamese
+  - _assamese
+  - -urdu
+  - _urdu
   - image-sitemap
   - sitemap-blogs
   - /nri-banking

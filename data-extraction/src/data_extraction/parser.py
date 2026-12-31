@@ -87,13 +87,20 @@ def parse_html_document(
     source_type: SourceType,
     product_category: ProductCategory,
     discovery_keywords: list[str],
+    exclude_patterns: list[str] | None = None,
     product_hint: str | None = None,
     mime_type: str = "text/html",
     fetched_at: datetime | None = None,
 ) -> ParsedDocument:
     """Parse HTML while preserving Markdown tables and extracting discovery links."""
     html_text = raw_bytes.decode("utf-8", errors="ignore")
-    discovered = extract_relevant_links(html_text, source_url, bank, discovery_keywords)
+    discovered = extract_relevant_links(
+        html_text,
+        source_url,
+        bank,
+        discovery_keywords,
+        exclude_patterns=exclude_patterns,
+    )
 
     soup = BeautifulSoup(html_text, "lxml")
     title = soup.title.get_text(" ", strip=True) if soup.title else None

@@ -161,3 +161,84 @@ def test_pipeline_skips_delete_when_prior_record_has_no_vectors(tmp_path: Path) 
     assert result.vectors_upserted == 1
     assert len(recorder.calls) == 1
     assert recorder.calls[0][0] is None
+
+
+class StaticFetcher:
+    def __init__(self, mapping: dict[str, tuple[str, bytes]]) -> None:
+        self.mapping = mapping
+
+    async def fetch(self, url: str) -> FetchResult:
+        final_url, body = self.mapping[url]
+        return FetchResult(
+            url=url,
+            final_url=final_url,
+            status_code=200,
+            content_type="text/html",
+            raw_bytes=body,
+            crawl_status=CrawlStatus.FETCHED,
+        )
+
+
+async def test_pipeline_deduplicates_redirects_and_identical_content(tmp_path: Path) -> None:
+    canonical = "https://www.hdfc.bank.in/forex-cards/platinum/terms-and-conditions"
+    redirect_src = "https://www.hdfc.bank.in/malayalam/forex-cards/platinum/terms-and-conditions"
+    mirror_url = "https://www.hdfc.bank.in/cards/platinum-forex-terms"
+    body = (
+        b"<html><body><h1>Forex Card Terms</h1>"
+        b"<p>Cross currency markup fee is 2% plus applicable GST on every transaction.</p>"
+        b"</body></html>"
+    )
+    fetcher = StaticFetcher(
+        {
+            canonical: (canonical, body),
+            redirect_src: (canonical, body),
+            mirror_url: (mirror_url, body),
+        }
+    )
+    recorder = RecordingPineconeStore()
+    pipeline = ExtractionPipeline(
+        _settings(tmp_path),
+        fetcher=fetcher,
+        embedding_provider=MockEmbeddingProvider(dimension=32),
+        pinecone_store=recorder,
+    )
+    bank = pipeline.registry.banks[0]
+
+    first, _ = await pipeline.ingest_url(
+        bank,
+        SeedSource(
+            url=canonical,
+            source_type=SourceType.OFFICIAL_TERMS_HTML,
+            product_category=ProductCategory.DEBIT_CARD,
+        ),
+    )
+    assert first.crawl_status == CrawlStatus.FETCHED
+    assert first.vectors_upserted == 1
+    assert len(recorder.calls) == 1
+
+    # 301 redirect to canonical should be skipped as unchanged
+    redir, _ = await pipeline.ingest_url(
+        bank,
+        SeedSource(
+            url=redirect_src,
+            source_type=SourceType.OFFICIAL_TERMS_HTML,
+            product_category=ProductCategory.DEBIT_CARD,
+        ),
+    )
+    assert redir.crawl_status == CrawlStatus.UNCHANGED
+    assert redir.source == canonical
+    assert redir.doc_id == first.doc_id
+    assert len(recorder.calls) == 1
+
+    # Distinct URL serving identical bytes should also be skipped
+    dup, _ = await pipeline.ingest_url(
+        bank,
+        SeedSource(
+            url=mirror_url,
+            source_type=SourceType.OFFICIAL_TERMS_HTML,
+            product_category=ProductCategory.DEBIT_CARD,
+        ),
+    )
+    assert dup.crawl_status == CrawlStatus.UNCHANGED
+    assert dup.doc_id == first.doc_id
+    assert len(recorder.calls) == 1

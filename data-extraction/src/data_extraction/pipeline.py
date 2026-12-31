@@ -205,12 +205,18 @@ class ExtractionPipeline:
                 [],
             )
 
+        final_url = canonicalize_url(fetch.final_url) if fetch.final_url else url
+        effective_url = final_url if is_official_url(final_url, bank) else url
+        effective_doc_id = compute_doc_id(bank.code, effective_url)
+
         sha = compute_sha256(fetch.raw_bytes)
-        if not force and not dry_run and self.snapshots.is_unchanged(doc_id, sha):
+        if not force and not dry_run and self.snapshots.is_unchanged(effective_doc_id, sha):
+            if effective_url != url:
+                logger.info("Redirected duplicate skipped: %s -> %s", url, effective_url)
             self.snapshots.record_status(
-                doc_id=doc_id,
+                doc_id=effective_doc_id,
                 bank_code=bank.code,
-                source_url=url,
+                source_url=effective_url,
                 source_type=seed.source_type.value,
                 product_category=seed.product_category.value,
                 crawl_status=CrawlStatus.UNCHANGED,
@@ -218,9 +224,9 @@ class ExtractionPipeline:
             )
             return (
                 IngestionSummary(
-                    source=url,
+                    source=effective_url,
                     bank_code=bank.code,
-                    doc_id=doc_id,
+                    doc_id=effective_doc_id,
                     crawl_status=CrawlStatus.UNCHANGED,
                     content_sha256=sha,
                     dry_run=dry_run,
@@ -228,28 +234,49 @@ class ExtractionPipeline:
                 [],
             )
 
+        if not force and not dry_run:
+            existing_dup = self.snapshots.find_indexed_by_sha256(bank.code, sha)
+            if existing_dup and existing_dup["doc_id"] != effective_doc_id:
+                logger.info(
+                    "Duplicate content skipped: %s matches %s (%s)",
+                    effective_url,
+                    existing_dup["doc_id"],
+                    existing_dup["source_url"],
+                )
+                return (
+                    IngestionSummary(
+                        source=effective_url,
+                        bank_code=bank.code,
+                        doc_id=existing_dup["doc_id"],
+                        crawl_status=CrawlStatus.UNCHANGED,
+                        content_sha256=sha,
+                        dry_run=dry_run,
+                    ),
+                    [],
+                )
+
         is_pdf = (
             "application/pdf" in fetch.content_type.lower()
             or fetch.raw_bytes[:5] == b"%PDF-"
-            or fetch.final_url.lower().split("?")[0].endswith(".pdf")
+            or effective_url.lower().split("?")[0].endswith(".pdf")
         )
         inferred_type = infer_source_type(
-            fetch.final_url,
+            effective_url,
             content_type="application/pdf" if is_pdf else fetch.content_type,
             fallback=seed.source_type,
         )
         category = (
             seed.product_category
             if seed.product_category != ProductCategory.GENERAL
-            else infer_product_category(fetch.final_url)
+            else infer_product_category(effective_url)
         )
 
         if is_pdf:
             doc = parse_pdf_document(
                 fetch.raw_bytes,
-                doc_id=doc_id,
+                doc_id=effective_doc_id,
                 bank=bank,
-                source_url=url,
+                source_url=effective_url,
                 source_type=inferred_type,
                 product_category=category,
                 product_hint=seed.product_hint,
@@ -258,12 +285,13 @@ class ExtractionPipeline:
         else:
             doc = parse_html_document(
                 fetch.raw_bytes,
-                doc_id=doc_id,
+                doc_id=effective_doc_id,
                 bank=bank,
-                source_url=url,
+                source_url=effective_url,
                 source_type=inferred_type,
                 product_category=category,
                 discovery_keywords=self.registry.discovery_keywords,
+                exclude_patterns=self.registry.sitemap_exclude_patterns,
                 product_hint=seed.product_hint,
                 mime_type=fetch.content_type or "text/html",
                 fetched_at=fetch.fetched_at,
@@ -321,6 +349,7 @@ class ExtractionPipeline:
                 source_type=inferred_type,
                 product_category=inferred_cat,
                 discovery_keywords=self.registry.discovery_keywords,
+                exclude_patterns=self.registry.sitemap_exclude_patterns,
                 product_hint=product_hint,
             )
 

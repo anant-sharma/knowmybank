@@ -70,15 +70,25 @@ def test_extract_relevant_links_and_sitemap() -> None:
     <html><body>
       <a href="/content/mitc-regalia.pdf">Regalia MITC</a>
       <a href="/personal/fees-and-charges">Schedule of Charges</a>
+      <a href="/malayalam/forex-cards/terms-and-conditions">Malayalam Terms</a>
+      <a href="/pdfs/terms-condition-hindi.pdf">Hindi PDF</a>
+      <a href="/pdfs/terms-condition-marathi.pdf">Marathi PDF</a>
       <a href="/assets/banner.png">Banner</a>
       <a href="https://thirdparty.example/mitc.pdf">External PDF</a>
     </body></html>
     """
     links = extract_relevant_links(
-        html, "https://www.hdfc.bank.in/credit-cards", hdfc, reg.discovery_keywords
+        html,
+        "https://www.hdfc.bank.in/credit-cards",
+        hdfc,
+        reg.discovery_keywords,
+        exclude_patterns=reg.sitemap_exclude_patterns,
     )
     assert "https://www.hdfc.bank.in/content/mitc-regalia.pdf" in links
     assert "https://www.hdfc.bank.in/personal/fees-and-charges" in links
+    assert not any("malayalam" in u for u in links)
+    assert not any("hindi" in u for u in links)
+    assert not any("marathi" in u for u in links)
     assert not any("banner.png" in u for u in links)
     assert not any("thirdparty.example" in u for u in links)
 

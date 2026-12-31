@@ -54,11 +54,13 @@ def extract_relevant_links(
     bank: BankConfig,
     keywords: list[str],
     *,
+    exclude_patterns: list[str] | None = None,
     max_links: int = 40,
 ) -> list[str]:
     """Extract same-domain PDF and MITC/SOC/KFS/terms links from an HTML document."""
     soup = BeautifulSoup(html, "lxml")
     kw_lower = [k.lower() for k in keywords]
+    excludes = exclude_patterns or []
     seen: set[str] = set()
     results: list[str] = []
 
@@ -73,6 +75,8 @@ def extract_relevant_links(
         parsed = urlparse(full_url)
         path_low = parsed.path.lower()
         if path_low.endswith(_SKIP_EXTENSIONS):
+            continue
+        if excludes and _matches_any(full_url, excludes):
             continue
 
         anchor_text = anchor.get_text(" ", strip=True).lower()
