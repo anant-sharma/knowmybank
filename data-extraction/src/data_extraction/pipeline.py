@@ -107,6 +107,9 @@ class ExtractionPipeline:
                 dry_run=dry_run,
             )
 
+        existing_doc = self.snapshots.get_document(doc.doc_id)
+        has_prior_vectors = bool(existing_doc and existing_doc.get("vectors_upserted", 0) > 0)
+
         snapshot_path = self.snapshots.save_snapshot(doc, raw_bytes)
         chunks = chunk_document(
             doc,
@@ -122,7 +125,7 @@ class ExtractionPipeline:
             vectors_upserted = self.pinecone.upsert_chunks(
                 chunks,
                 embeddings,
-                replace_doc_id=doc.doc_id,
+                replace_doc_id=doc.doc_id if has_prior_vectors else None,
             )
 
         status = CrawlStatus.INGESTED_LOCAL if doc.source_url.startswith("file://") else CrawlStatus.FETCHED
