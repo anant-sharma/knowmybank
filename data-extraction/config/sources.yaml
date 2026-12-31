@@ -743,3 +743,38 @@ sitemap_exclude_patterns:
   - /video
   - /calculator
   - /offers/
+  - .ashx
+  - /handlers/
+  - /locate-us/
+  - /branches/
+  - /atms/
+  - /atm/
+  - find-atm
+  - /error
+  - err.html
+  - annual-report
+  - annual_report
+  - annualreport
+  - pillar-3
+  - pillar3
+  - basel
+  - financial-result
+  - financial-statement
+  - shareholder
+  - list-of-dsas
+  - collection-agencies
+  - provider-locations
+  - posh-policy
+  - odr-portal
+  - social-media
+  - social-network
+  - social-causes
+  - fraud-awareness
+  - complaint-workflow
+  - grievance-redressal
+  - fema
+  - /tender
+  - /auction
+  - /careers
+  - /notices/
+  - /circulars/

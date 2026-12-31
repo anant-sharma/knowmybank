@@ -110,6 +110,30 @@ def test_extract_relevant_links_and_sitemap() -> None:
     assert found == ["https://www.hdfc.bank.in/docs/soc.pdf"]
 
 
+def test_soc_word_boundary_and_junk_excludes() -> None:
+    reg = load_registry(CONFIG_PATH)
+    bob = get_bank(reg, "BOB")
+    assert infer_source_type("https://bankofbaroda.bank.in/docs/savings-soc.pdf") == SourceType.SOC_PDF
+    assert infer_source_type("https://bankofbaroda.bank.in/docs/society-report.pdf") != SourceType.SOC_PDF
+
+    sitemap = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+      <url><loc>https://bankofbaroda.bank.in/handlers/bob/qrcode.ashx?place=SHREEDHAR%20SOCIETY</loc></url>
+      <url><loc>https://bankofbaroda.bank.in/locate-us/atms/gujarat/omnagar-society</loc></url>
+      <url><loc>https://bankofbaroda.bank.in/document/BOBAnnualReport2025.pdf</loc></url>
+      <url><loc>https://bankofbaroda.bank.in/social-media-fraud-awareness</loc></url>
+      <url><loc>https://bankofbaroda.bank.in/docs/savings-soc-2026.pdf</loc></url>
+    </urlset>"""
+    entries = extract_sitemap_entries(
+        sitemap,
+        bob,
+        reg.discovery_keywords,
+        include_patterns=reg.sitemap_include_patterns,
+        exclude_patterns=reg.sitemap_exclude_patterns,
+    )
+    assert [e.url for e in entries] == ["https://bankofbaroda.bank.in/docs/savings-soc-2026.pdf"]
+
+
 def test_sitemap_index_and_lastmod_filtering() -> None:
     reg = load_registry(CONFIG_PATH)
     hdfc = get_bank(reg, "HDFC")

@@ -9,6 +9,7 @@ from data_extraction.config import Settings
 from data_extraction.discovery import (
     extract_robots_sitemaps,
     extract_sitemap_entries,
+    is_excluded_url,
     is_sitemap_index,
     parse_sitemap_index,
     sitemap_entries_to_seed_sources,
@@ -27,7 +28,12 @@ from data_extraction.models import (
     SourceType,
 )
 from data_extraction.normalizer import chunk_document
-from data_extraction.parser import compute_sha256, parse_html_document, parse_pdf_document
+from data_extraction.parser import (
+    PdfLimitExceeded,
+    compute_sha256,
+    parse_html_document,
+    parse_pdf_document,
+)
 from data_extraction.pinecone_store import PineconeStore
 from data_extraction.registry import (
     canonicalize_url,
@@ -181,6 +187,20 @@ class ExtractionPipeline:
             )
 
         doc_id = compute_doc_id(bank.code, url)
+        if is_excluded_url(url, self.registry.sitemap_exclude_patterns):
+            logger.info("Skipping excluded URL: %s", url)
+            return (
+                IngestionSummary(
+                    source=url,
+                    bank_code=bank.code,
+                    doc_id=doc_id,
+                    crawl_status=CrawlStatus.SKIPPED,
+                    error="Matched exclusion pattern",
+                    dry_run=dry_run,
+                ),
+                [],
+            )
+
         fetch = await self.fetcher.fetch(url)
 
         if fetch.crawl_status != CrawlStatus.FETCHED:
@@ -208,6 +228,31 @@ class ExtractionPipeline:
         final_url = canonicalize_url(fetch.final_url) if fetch.final_url else url
         effective_url = final_url if is_official_url(final_url, bank) else url
         effective_doc_id = compute_doc_id(bank.code, effective_url)
+
+        if effective_url != url and is_excluded_url(
+            effective_url, self.registry.sitemap_exclude_patterns
+        ):
+            logger.info("Skipping redirected excluded URL: %s -> %s", url, effective_url)
+            self.snapshots.record_status(
+                doc_id=doc_id,
+                bank_code=bank.code,
+                source_url=url,
+                source_type=seed.source_type.value,
+                product_category=seed.product_category.value,
+                crawl_status=CrawlStatus.SKIPPED,
+                error=f"Redirected to excluded URL: {effective_url}",
+            )
+            return (
+                IngestionSummary(
+                    source=effective_url,
+                    bank_code=bank.code,
+                    doc_id=effective_doc_id,
+                    crawl_status=CrawlStatus.SKIPPED,
+                    error=f"Redirected to excluded URL: {effective_url}",
+                    dry_run=dry_run,
+                ),
+                [],
+            )
 
         sha = compute_sha256(fetch.raw_bytes)
         if not force and not dry_run and self.snapshots.is_unchanged(effective_doc_id, sha):
@@ -272,16 +317,43 @@ class ExtractionPipeline:
         )
 
         if is_pdf:
-            doc = parse_pdf_document(
-                fetch.raw_bytes,
-                doc_id=effective_doc_id,
-                bank=bank,
-                source_url=effective_url,
-                source_type=inferred_type,
-                product_category=category,
-                product_hint=seed.product_hint,
-                fetched_at=fetch.fetched_at,
-            )
+            try:
+                doc = parse_pdf_document(
+                    fetch.raw_bytes,
+                    doc_id=effective_doc_id,
+                    bank=bank,
+                    source_url=effective_url,
+                    source_type=inferred_type,
+                    product_category=category,
+                    product_hint=seed.product_hint,
+                    fetched_at=fetch.fetched_at,
+                    max_pages=self.settings.max_pdf_pages,
+                    max_parse_seconds=self.settings.max_pdf_parse_seconds,
+                )
+            except PdfLimitExceeded as exc:
+                logger.warning("Skipping oversized/slow PDF %s: %s", effective_url, exc)
+                self.snapshots.record_status(
+                    doc_id=effective_doc_id,
+                    bank_code=bank.code,
+                    source_url=effective_url,
+                    source_type=inferred_type.value,
+                    product_category=category.value,
+                    crawl_status=CrawlStatus.SKIPPED,
+                    content_sha256=sha,
+                    error=str(exc),
+                )
+                return (
+                    IngestionSummary(
+                        source=effective_url,
+                        bank_code=bank.code,
+                        doc_id=effective_doc_id,
+                        crawl_status=CrawlStatus.SKIPPED,
+                        content_sha256=sha,
+                        error=str(exc),
+                        dry_run=dry_run,
+                    ),
+                    [],
+                )
         else:
             doc = parse_html_document(
                 fetch.raw_bytes,
@@ -294,6 +366,7 @@ class ExtractionPipeline:
                 exclude_patterns=self.registry.sitemap_exclude_patterns,
                 product_hint=seed.product_hint,
                 mime_type=fetch.content_type or "text/html",
+                fetch_method=fetch.fetch_method,
                 fetched_at=fetch.fetched_at,
             )
 
@@ -339,6 +412,8 @@ class ExtractionPipeline:
                 source_type=inferred_type,
                 product_category=inferred_cat,
                 product_hint=product_hint,
+                max_pages=self.settings.max_pdf_pages,
+                max_parse_seconds=self.settings.max_pdf_parse_seconds,
             )
         else:
             doc = parse_html_document(

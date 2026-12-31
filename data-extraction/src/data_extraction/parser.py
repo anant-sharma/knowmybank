@@ -6,6 +6,7 @@ import hashlib
 import io
 import logging
 import re
+import time
 from datetime import UTC, datetime
 
 from bs4 import BeautifulSoup
@@ -29,7 +30,11 @@ _EFFECTIVE_DATE_RE = re.compile(
 )
 
 _BOILERPLATE_TAGS = ("script", "style", "noscript", "svg", "iframe", "canvas")
-_CHROME_TAGS = ("nav", "footer", "aside")
+_CHROME_TAGS = ("header", "nav", "footer", "aside")
+
+
+class PdfLimitExceeded(Exception):
+    """Raised when a PDF exceeds configured page count or parse time guardrails."""
 
 
 def compute_sha256(data: bytes) -> str:
@@ -90,6 +95,7 @@ def parse_html_document(
     exclude_patterns: list[str] | None = None,
     product_hint: str | None = None,
     mime_type: str = "text/html",
+    fetch_method: str = "httpx",
     fetched_at: datetime | None = None,
 ) -> ParsedDocument:
     """Parse HTML while preserving Markdown tables and extracting discovery links."""
@@ -107,12 +113,17 @@ def parse_html_document(
 
     for tag in soup.find_all(_BOILERPLATE_TAGS):
         tag.decompose()
-    for tag in soup.find_all(_CHROME_TAGS):
-        # Preserve chrome only if it unexpectedly contains data tables
-        if not tag.find("table"):
-            tag.decompose()
-
-    main_node = soup.find("main") or soup.find("article") or soup.body or soup
+    main_node = soup.find("main") or soup.find("article")
+    if main_node is not None:
+        for tag in main_node.find_all(_CHROME_TAGS):
+            if not tag.find(["table", "main", "article"]):
+                tag.decompose()
+    else:
+        for tag in soup.find_all(_CHROME_TAGS):
+            # Preserve chrome if broken CMS markup unexpectedly wraps tables/main content inside it
+            if not tag.find(["table", "main", "article"]):
+                tag.decompose()
+        main_node = soup.body or soup
     has_tables = main_node.find("table") is not None
     md = _clean_markdown(html_to_md(str(main_node), heading_style="ATX", strip=["img"]))
     parser_used = "beautifulsoup+markdownify"
@@ -122,7 +133,7 @@ def parse_html_document(
             import trafilatura
 
             extracted = trafilatura.extract(
-                html_text,
+                str(soup),
                 include_tables=True,
                 include_formatting=True,
                 output_format="markdown",
@@ -132,6 +143,9 @@ def parse_html_document(
                 parser_used = "trafilatura"
         except Exception as exc:  # noqa: BLE001
             logger.debug("trafilatura fallback skipped: %s", exc)
+
+    if fetch_method == "playwright":
+        parser_used = f"{parser_used}+playwright"
 
     page = ParsedPage(
         page_number=1,
@@ -160,16 +174,29 @@ def parse_html_document(
     )
 
 
-def _extract_pdf_with_pymupdf(raw_bytes: bytes) -> tuple[list[ParsedPage], str | None]:
-    """Extract PDF pages and tables using PyMuPDF."""
+def _extract_pdf_with_pymupdf(
+    raw_bytes: bytes,
+    *,
+    max_pages: int = 100,
+    max_parse_seconds: float = 90.0,
+) -> tuple[list[ParsedPage], str | None]:
+    """Extract PDF pages and tables using PyMuPDF within page/time guardrails."""
     import pymupdf
 
     pages: list[ParsedPage] = []
     title: str | None = None
+    deadline = time.monotonic() + max_parse_seconds
     with pymupdf.open(stream=raw_bytes, filetype="pdf") as doc:
+        page_count = len(doc)
+        if page_count > max_pages:
+            raise PdfLimitExceeded(f"PDF has {page_count} pages (limit {max_pages}).")
         if doc.metadata and doc.metadata.get("title"):
             title = str(doc.metadata["title"]).strip() or None
         for idx, page in enumerate(doc, start=1):
+            if time.monotonic() > deadline:
+                raise PdfLimitExceeded(
+                    f"PDF parse exceeded {max_parse_seconds:.0f}s budget at page {idx}/{page_count}."
+                )
             parts: list[str] = []
             text = (page.get_text("text") or "").strip()
             has_tables = False
@@ -203,13 +230,26 @@ def _extract_pdf_with_pymupdf(raw_bytes: bytes) -> tuple[list[ParsedPage], str |
     return pages, title
 
 
-def _extract_pdf_with_pdfplumber(raw_bytes: bytes) -> list[ParsedPage]:
+def _extract_pdf_with_pdfplumber(
+    raw_bytes: bytes,
+    *,
+    max_pages: int = 100,
+    max_parse_seconds: float = 90.0,
+) -> list[ParsedPage]:
     """Fallback PDF extractor using pdfplumber for bordered fee schedules."""
     import pdfplumber
 
     pages: list[ParsedPage] = []
+    deadline = time.monotonic() + max_parse_seconds
     with pdfplumber.open(io.BytesIO(raw_bytes)) as pdf:
+        page_count = len(pdf.pages)
+        if page_count > max_pages:
+            raise PdfLimitExceeded(f"PDF has {page_count} pages (limit {max_pages}).")
         for idx, page in enumerate(pdf.pages, start=1):
+            if time.monotonic() > deadline:
+                raise PdfLimitExceeded(
+                    f"pdfplumber parse exceeded {max_parse_seconds:.0f}s budget at page {idx}/{page_count}."
+                )
             text = (page.extract_text() or "").strip()
             tables = page.extract_tables() or []
             table_mds = [m for t in tables if (m := _table_rows_to_markdown(t))]
@@ -241,6 +281,8 @@ def parse_pdf_document(
     product_category: ProductCategory,
     product_hint: str | None = None,
     fetched_at: datetime | None = None,
+    max_pages: int = 100,
+    max_parse_seconds: float = 90.0,
 ) -> ParsedDocument:
     """Parse a PDF page-by-page preserving page numbers and Markdown tables."""
     pages: list[ParsedPage] = []
@@ -248,7 +290,11 @@ def parse_pdf_document(
     parser_used = "pymupdf"
 
     try:
-        pages, title = _extract_pdf_with_pymupdf(raw_bytes)
+        pages, title = _extract_pdf_with_pymupdf(
+            raw_bytes, max_pages=max_pages, max_parse_seconds=max_parse_seconds
+        )
+    except PdfLimitExceeded:
+        raise
     except Exception as exc:  # noqa: BLE001
         logger.warning("PyMuPDF failed (%s); falling back to pdfplumber", exc)
         pages = []
@@ -259,12 +305,16 @@ def parse_pdf_document(
     # Fallback to pdfplumber if PyMuPDF failed or extracted almost nothing / missed tables
     if not pages or total_chars < 50 or not any_tables:
         try:
-            plumber_pages = _extract_pdf_with_pdfplumber(raw_bytes)
+            plumber_pages = _extract_pdf_with_pdfplumber(
+                raw_bytes, max_pages=max_pages, max_parse_seconds=max_parse_seconds
+            )
             plumber_chars = sum(p.char_count for p in plumber_pages)
             plumber_tables = any(p.has_tables for p in plumber_pages)
             if not pages or plumber_chars > total_chars * 1.15 or (plumber_tables and not any_tables):
                 pages = plumber_pages
                 parser_used = "pdfplumber"
+        except PdfLimitExceeded:
+            raise
         except Exception as exc:  # noqa: BLE001
             logger.warning("pdfplumber fallback failed: %s", exc)
 

@@ -181,7 +181,8 @@ class StaticFetcher:
 
 async def test_pipeline_deduplicates_redirects_and_identical_content(tmp_path: Path) -> None:
     canonical = "https://www.hdfc.bank.in/forex-cards/platinum/terms-and-conditions"
-    redirect_src = "https://www.hdfc.bank.in/malayalam/forex-cards/platinum/terms-and-conditions"
+    redirect_src = "https://www.hdfc.bank.in/cards/forex-platinum-tnc-alias"
+    regional_src = "https://www.hdfc.bank.in/malayalam/forex-cards/platinum/terms-and-conditions"
     mirror_url = "https://www.hdfc.bank.in/cards/platinum-forex-terms"
     body = (
         b"<html><body><h1>Forex Card Terms</h1>"
@@ -192,6 +193,7 @@ async def test_pipeline_deduplicates_redirects_and_identical_content(tmp_path: P
         {
             canonical: (canonical, body),
             redirect_src: (canonical, body),
+            regional_src: (canonical, body),
             mirror_url: (mirror_url, body),
         }
     )
@@ -214,6 +216,18 @@ async def test_pipeline_deduplicates_redirects_and_identical_content(tmp_path: P
     )
     assert first.crawl_status == CrawlStatus.FETCHED
     assert first.vectors_upserted == 1
+    assert len(recorder.calls) == 1
+
+    # Excluded regional URL is skipped before fetching
+    regional, _ = await pipeline.ingest_url(
+        bank,
+        SeedSource(
+            url=regional_src,
+            source_type=SourceType.OFFICIAL_TERMS_HTML,
+            product_category=ProductCategory.DEBIT_CARD,
+        ),
+    )
+    assert regional.crawl_status == CrawlStatus.SKIPPED
     assert len(recorder.calls) == 1
 
     # 301 redirect to canonical should be skipped as unchanged

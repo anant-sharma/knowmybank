@@ -61,8 +61,29 @@ def is_bot_challenge(status_code: int | None, html_text: str) -> bool:
     return False
 
 
-def looks_like_empty_js_shell(content_type: str, raw_bytes: bytes) -> bool:
-    """Heuristic check for client-side SPA HTML shells needing JS rendering."""
+def _visible_body_text(soup: BeautifulSoup) -> str:
+    """Extract visible text excluding page chrome (header/nav/footer/aside) and boilerplate.
+
+    Some bank CMS templates leave <header>/<nav> unclosed so <main>/<article> sits inside them.
+    Always inspect <main>/<article> first and never drop chrome tags that wrap main content.
+    """
+    for tag in soup(["script", "style", "noscript", "svg", "iframe", "canvas"]):
+        tag.decompose()
+    main_node = soup.find("main") or soup.find("article")
+    if main_node is not None:
+        return main_node.get_text(" ", strip=True)
+    for tag in soup.find_all(["header", "nav", "footer", "aside"]):
+        if not tag.find(["table", "main", "article"]):
+            tag.decompose()
+    return soup.get_text(" ", strip=True)
+
+
+def looks_like_empty_js_shell(content_type: str, raw_bytes: bytes, *, min_body_chars: int = 350) -> bool:
+    """Heuristic check for client-side SPA / JS-hydrated pages needing browser rendering.
+
+    Strips <header>, <nav>, <footer>, and <aside> first so large mega-menus do not hide an
+    empty product-detail container waiting for JS/JSON hydration (e.g. sbicard.com).
+    """
     if "html" not in content_type.lower() and not raw_bytes[:512].lstrip().startswith(
         (b"<!doctype", b"<html", b"<!DOCTYPE", b"<HTML")
     ):
@@ -71,10 +92,15 @@ def looks_like_empty_js_shell(content_type: str, raw_bytes: bytes) -> bool:
     if "<script" not in text.lower():
         return False
     soup = BeautifulSoup(text, "lxml")
-    for tag in soup(["script", "style", "noscript"]):
-        tag.decompose()
-    visible = soup.get_text(" ", strip=True)
-    return len(visible) < 250
+    has_hydration_marker = bool(
+        soup.select_one('[data-component][data-path], [data-path$=".json"], #__next, #root, [ng-app]')
+    )
+    visible = _visible_body_text(soup)
+    if len(visible) < min_body_chars:
+        return True
+    if has_hydration_marker and len(visible) < max(min_body_chars * 2, 700):
+        return True
+    return False
 
 
 class PoliteFetcher:
@@ -131,11 +157,12 @@ class PoliteFetcher:
         return parser.can_fetch(url, self.settings.user_agent)
 
     async def fetch(self, url: str) -> FetchResult:
-        """Fetch a URL politely using httpx, falling back to Playwright only for empty SPA shells."""
+        """Fetch a URL politely using httpx, falling back to Playwright for JS-hydrated shells."""
         async with httpx.AsyncClient(
             http2=True,
             timeout=self.settings.request_timeout_seconds,
             follow_redirects=True,
+            max_redirects=self.settings.max_redirects,
         ) as client:
             if not await self._is_allowed_by_robots(client, url):
                 logger.info("Blocked by robots.txt: %s", url)
@@ -147,21 +174,84 @@ class PoliteFetcher:
                 )
 
             last_err: str | None = None
-            response: httpx.Response | None = None
+            status_code: int | None = None
+            content_type = ""
+            final_url = url
+            raw = b""
+            got_response = False
+
             for attempt in range(1, self.settings.max_retries + 1):
                 try:
                     await self._rate_limit(url)
-                    response = await client.get(url, headers=self._headers())
-                    if response.status_code in {500, 502, 504} and attempt < self.settings.max_retries:
-                        await asyncio.sleep(2.0 * attempt)
-                        continue
-                    break
+                    async with client.stream("GET", url, headers=self._headers()) as response:
+                        status_code = response.status_code
+                        content_type = response.headers.get("content-type", "")
+                        final_url = str(response.url)
+
+                        if status_code in {500, 502, 504} and attempt < self.settings.max_retries:
+                            await asyncio.sleep(2.0 * attempt)
+                            continue
+
+                        is_pdf_hint = (
+                            "application/pdf" in content_type.lower()
+                            or final_url.lower().split("?")[0].endswith(".pdf")
+                        )
+                        size_limit = (
+                            self.settings.max_pdf_bytes if is_pdf_hint else self.settings.max_html_bytes
+                        )
+                        cl_header = response.headers.get("content-length")
+                        if cl_header and cl_header.isdigit() and int(cl_header) > size_limit:
+                            mb = int(cl_header) / (1024 * 1024)
+                            cap_mb = size_limit / (1024 * 1024)
+                            logger.info(
+                                "Skipping oversized response (%.1f MB > %.1f MB): %s",
+                                mb,
+                                cap_mb,
+                                final_url,
+                            )
+                            return FetchResult(
+                                url=url,
+                                final_url=final_url,
+                                status_code=status_code,
+                                content_type=content_type,
+                                crawl_status=CrawlStatus.SKIPPED,
+                                error=f"Response exceeds size limit ({mb:.1f} MB > {cap_mb:.1f} MB)",
+                            )
+
+                        buf = bytearray()
+                        async for chunk in response.aiter_bytes():
+                            buf.extend(chunk)
+                            if len(buf) > size_limit:
+                                cap_mb = size_limit / (1024 * 1024)
+                                logger.info(
+                                    "Aborting oversized stream (> %.1f MB): %s",
+                                    cap_mb,
+                                    final_url,
+                                )
+                                return FetchResult(
+                                    url=url,
+                                    final_url=final_url,
+                                    status_code=status_code,
+                                    content_type=content_type,
+                                    crawl_status=CrawlStatus.SKIPPED,
+                                    error=f"Response stream exceeded size limit ({cap_mb:.1f} MB)",
+                                )
+                        raw = bytes(buf)
+                        got_response = True
+                        break
+                except httpx.TooManyRedirects:
+                    return FetchResult(
+                        url=url,
+                        final_url=final_url,
+                        crawl_status=CrawlStatus.FAILED,
+                        error=f"Exceeded max redirects ({self.settings.max_redirects}).",
+                    )
                 except httpx.HTTPError as exc:
                     last_err = str(exc)
                     if attempt < self.settings.max_retries:
                         await asyncio.sleep(2.0 * attempt)
 
-            if response is None:
+            if not got_response or status_code is None:
                 return FetchResult(
                     url=url,
                     final_url=url,
@@ -169,18 +259,15 @@ class PoliteFetcher:
                     error=last_err or "Unknown HTTP error",
                 )
 
-            content_type = response.headers.get("content-type", "")
-            raw = response.content
-            final_url = str(response.url)
             is_pdf = "application/pdf" in content_type.lower() or raw[:5] == b"%PDF-"
 
             if not is_pdf:
                 preview = raw.decode("utf-8", errors="ignore")
-                if is_bot_challenge(response.status_code, preview):
+                if is_bot_challenge(status_code, preview):
                     return FetchResult(
                         url=url,
                         final_url=final_url,
-                        status_code=response.status_code,
+                        status_code=status_code,
                         content_type=content_type,
                         raw_bytes=raw,
                         fetch_method="httpx",
@@ -188,33 +275,33 @@ class PoliteFetcher:
                         error="Anti-bot / WAF / CAPTCHA gate detected; upload manually.",
                     )
 
-            if response.status_code >= 400:
-                if response.status_code in {403, 429}:
+            if status_code >= 400:
+                if status_code in {403, 429}:
                     return FetchResult(
                         url=url,
                         final_url=final_url,
-                        status_code=response.status_code,
+                        status_code=status_code,
                         content_type=content_type,
                         raw_bytes=raw,
                         fetch_method="httpx",
                         crawl_status=CrawlStatus.BLOCKED_MANUAL_REQUIRED,
-                        error=f"HTTP {response.status_code}; manual upload recommended.",
+                        error=f"HTTP {status_code}; manual upload recommended.",
                     )
                 return FetchResult(
                     url=url,
                     final_url=final_url,
-                    status_code=response.status_code,
+                    status_code=status_code,
                     content_type=content_type,
                     raw_bytes=raw,
                     fetch_method="httpx",
                     crawl_status=CrawlStatus.FAILED,
-                    error=f"HTTP {response.status_code}",
+                    error=f"HTTP {status_code}",
                 )
 
             if not is_pdf and self.settings.enable_playwright and looks_like_empty_js_shell(
-                content_type, raw
+                content_type, raw, min_body_chars=self.settings.js_body_min_chars
             ):
-                logger.info("Detected empty JS shell; trying Playwright fallback for %s", url)
+                logger.info("Detected JS-hydrated shell; trying Playwright fallback for %s", final_url)
                 pw_result = await self._fetch_with_playwright(final_url)
                 if pw_result.crawl_status in {
                     CrawlStatus.FETCHED,
@@ -225,7 +312,7 @@ class PoliteFetcher:
             return FetchResult(
                 url=url,
                 final_url=final_url,
-                status_code=response.status_code,
+                status_code=status_code,
                 content_type=content_type,
                 raw_bytes=raw,
                 fetch_method="httpx",
@@ -254,11 +341,36 @@ class PoliteFetcher:
                 try:
                     context = await browser.new_context(user_agent=self.settings.user_agent)
                     page = await context.new_page()
+
+                    async def _skip_heavy(route) -> None:
+                        if route.request.resource_type in {"image", "media", "font"}:
+                            await route.abort()
+                        else:
+                            await route.continue_()
+
+                    await page.route("**/*", _skip_heavy)
                     resp = await page.goto(
                         url,
                         wait_until="networkidle",
                         timeout=self.settings.playwright_timeout_ms,
                     )
+                    if self.settings.playwright_wait_ms > 0:
+                        await page.wait_for_timeout(min(1000, self.settings.playwright_wait_ms))
+                        remaining = max(0, self.settings.playwright_wait_ms - 1000)
+                        if remaining > 0:
+                            try:
+                                await page.wait_for_function(
+                                    """(minLen) => {
+                                        const clone = document.body ? document.body.cloneNode(true) : null;
+                                        if (!clone) return false;
+                                        clone.querySelectorAll('script,style,noscript,svg,header,nav,footer,aside').forEach(el => el.remove());
+                                        return (clone.innerText || '').trim().length >= minLen;
+                                    }""",
+                                    arg=self.settings.js_body_min_chars,
+                                    timeout=remaining,
+                                )
+                            except Exception:  # noqa: BLE001
+                                pass
                     html = await page.content()
                     status = resp.status if resp else None
                     final_url = page.url

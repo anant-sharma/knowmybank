@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
 from urllib.parse import urlparse, urlunparse
 
@@ -87,10 +88,9 @@ def infer_source_type(
                 "schedule_of_charges",
                 "service-charges",
                 "fees-and-charges",
-                "soc",
                 "tariff",
             )
-        ):
+        ) or re.search(r"(?<![a-z0-9])soc(?![a-z0-9])", low):
             return SourceType.SOC_PDF
         if any(k in low for k in ("kfs", "key-fact", "key_fact")):
             return SourceType.KFS_PDF

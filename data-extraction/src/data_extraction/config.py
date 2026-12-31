@@ -55,12 +55,21 @@ class Settings(BaseSettings):
     request_timeout_seconds: float = Field(default=30.0, gt=0, alias="REQUEST_TIMEOUT_SECONDS")
     rate_limit_rps: float = Field(default=0.5, gt=0, alias="RATE_LIMIT_RPS")
     max_retries: int = Field(default=3, ge=1, le=8, alias="MAX_RETRIES")
+    max_redirects: int = Field(default=6, ge=0, le=20, alias="MAX_REDIRECTS")
     respect_robots_txt: bool = Field(default=True, alias="RESPECT_ROBOTS_TXT")
     enable_playwright: bool = Field(default=True, alias="ENABLE_PLAYWRIGHT")
     playwright_timeout_ms: int = Field(default=30000, gt=0, alias="PLAYWRIGHT_TIMEOUT_MS")
+    playwright_wait_ms: int = Field(default=4000, ge=0, le=20000, alias="PLAYWRIGHT_WAIT_MS")
     playwright_executable_path: str | None = Field(
         default=None, alias="PLAYWRIGHT_EXECUTABLE_PATH"
     )
+    js_body_min_chars: int = Field(default=350, ge=50, le=5000, alias="JS_BODY_MIN_CHARS")
+
+    # Guardrails against oversized/runaway PDFs and HTML
+    max_pdf_bytes: int = Field(default=15 * 1024 * 1024, gt=0, alias="MAX_PDF_BYTES")
+    max_html_bytes: int = Field(default=5 * 1024 * 1024, gt=0, alias="MAX_HTML_BYTES")
+    max_pdf_pages: int = Field(default=100, ge=1, le=500, alias="MAX_PDF_PAGES")
+    max_pdf_parse_seconds: float = Field(default=90.0, gt=0, alias="MAX_PDF_PARSE_SECONDS")
 
     # Chunking
     chunk_max_chars: int = Field(default=1800, ge=200, le=8000, alias="CHUNK_MAX_CHARS")

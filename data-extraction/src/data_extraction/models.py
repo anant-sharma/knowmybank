@@ -43,6 +43,7 @@ class ProductCategory(str, Enum):
 class CrawlStatus(str, Enum):
     FETCHED = "fetched"
     UNCHANGED = "unchanged"
+    SKIPPED = "skipped"
     BLOCKED_MANUAL_REQUIRED = "blocked_manual_required"
     ROBOTS_DISALLOWED = "robots_disallowed"
     FAILED = "failed"

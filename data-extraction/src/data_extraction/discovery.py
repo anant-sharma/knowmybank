@@ -38,14 +38,43 @@ _SKIP_EXTENSIONS = (
     ".mp4",
     ".mp3",
     ".zip",
+    ".ashx",
 )
 
 _ROBOTS_SITEMAP_RE = re.compile(r"(?im)^\s*sitemap\s*:\s*(\S+)\s*$")
+
+# Short acronym tokens must match on token boundaries so e.g. "soc" never matches "society"/"social".
+_BOUNDARY_KEYWORDS = {"soc", "kfs", "mitc"}
+
+
+def _matches_keyword(value: str, keyword: str) -> bool:
+    kw = keyword.lower().strip()
+    if not kw:
+        return False
+    low = value.lower()
+    if kw in _BOUNDARY_KEYWORDS or (len(kw) <= 3 and kw.isalpha()):
+        return re.search(rf"(?<![a-z0-9]){re.escape(kw)}(?![a-z0-9])", low) is not None
+    return kw in low
 
 
 def _matches_any(value: str, patterns: list[str]) -> bool:
     low = value.lower()
     return any(p.lower() in low for p in patterns if p)
+
+
+def _matches_any_keyword(value: str, keywords: list[str]) -> bool:
+    return any(_matches_keyword(value, k) for k in keywords)
+
+
+def is_excluded_url(url: str, exclude_patterns: list[str] | None = None) -> bool:
+    """Return True if a URL matches excluded file extensions or junk URL patterns."""
+    parsed = urlparse(url)
+    path_low = parsed.path.lower()
+    if path_low.endswith(_SKIP_EXTENSIONS):
+        return True
+    if exclude_patterns and _matches_any(url, exclude_patterns):
+        return True
+    return False
 
 
 def extract_relevant_links(
@@ -72,19 +101,15 @@ def extract_relevant_links(
         if full_url in seen or not is_official_url(full_url, bank):
             continue
 
-        parsed = urlparse(full_url)
-        path_low = parsed.path.lower()
-        if path_low.endswith(_SKIP_EXTENSIONS):
-            continue
-        if excludes and _matches_any(full_url, excludes):
+        if is_excluded_url(full_url, excludes):
             continue
 
         anchor_text = anchor.get_text(" ", strip=True).lower()
         combined = f"{full_url.lower()} {anchor_text}"
-        is_pdf = path_low.endswith(".pdf") or ".pdf?" in full_url.lower()
-        has_keyword = any(k in combined for k in kw_lower)
+        has_keyword = _matches_any_keyword(combined, kw_lower)
 
-        if is_pdf or has_keyword:
+        # Only follow PDFs or HTML links that actually match banking/fee/terms keywords.
+        if has_keyword:
             seen.add(full_url)
             results.append(full_url)
             if len(results) >= max_links:
@@ -183,13 +208,11 @@ def extract_sitemap_entries(
             continue
 
         path_low = urlparse(candidate).path.lower()
-        if path_low.endswith(_SKIP_EXTENSIONS):
-            continue
-        if excludes and _matches_any(candidate, excludes):
+        if is_excluded_url(candidate, excludes):
             continue
 
         is_pdf = path_low.endswith(".pdf") or ".pdf?" in candidate.lower()
-        matches_include = _matches_any(candidate, includes)
+        matches_include = _matches_any_keyword(candidate, includes)
         # Accept PDFs only if they match banking keywords/include patterns to skip random brochures,
         # or accept any matching HTML/PDF page.
         if not matches_include:
