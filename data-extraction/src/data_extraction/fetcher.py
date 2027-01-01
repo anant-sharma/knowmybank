@@ -34,11 +34,19 @@ _CHALLENGE_MARKERS = (
     "request unsuccessful. incapsula",
     "pardon our interruption",
     "enable javascript and cookies to continue",
+    "botmanager_support@radware.com",
+    "radware bot manager",
 )
 
+_CHALLENGE_HOSTS = ("validate.perfdrive.com",)
 
-def is_bot_challenge(status_code: int | None, html_text: str) -> bool:
+
+def is_bot_challenge(status_code: int | None, html_text: str, final_url: str = "") -> bool:
     """Detect WAF/CAPTCHA/anti-bot responses without attempting to bypass them."""
+    if final_url:
+        host = urlparse(final_url).netloc.lower().split(":")[0]
+        if any(host == ch or host.endswith("." + ch) for ch in _CHALLENGE_HOSTS):
+            return True
     if status_code in {403, 429, 503}:
         low = html_text.lower()
         if any(marker in low for marker in _CHALLENGE_MARKERS) or status_code == 429:
@@ -51,6 +59,9 @@ def is_bot_challenge(status_code: int | None, html_text: str) -> bool:
         "attention required! | cloudflare",
         "request unsuccessful. incapsula",
         "pardon our interruption",
+        "validate.perfdrive.com",
+        "botmanager_support@radware.com",
+        "radware bot manager",
     )
     if any(m in low for m in strong_markers):
         return True
@@ -59,6 +70,12 @@ def is_bot_challenge(status_code: int | None, html_text: str) -> bool:
     ) < 500:
         return True
     return False
+
+
+def _visible_body_length(raw_bytes: bytes) -> int:
+    """Return non-chrome visible text length for comparing httpx vs Playwright HTML."""
+    soup = BeautifulSoup(raw_bytes.decode("utf-8", errors="ignore"), "lxml")
+    return len(_visible_body_text(soup))
 
 
 def _visible_body_text(soup: BeautifulSoup) -> str:
@@ -196,9 +213,16 @@ class PoliteFetcher:
                             "application/pdf" in content_type.lower()
                             or final_url.lower().split("?")[0].endswith(".pdf")
                         )
-                        size_limit = (
-                            self.settings.max_pdf_bytes if is_pdf_hint else self.settings.max_html_bytes
+                        is_xml_sitemap_hint = (
+                            "xml" in content_type.lower()
+                            or final_url.lower().split("?")[0].endswith(".xml")
                         )
+                        if is_pdf_hint:
+                            size_limit = self.settings.max_pdf_bytes
+                        elif is_xml_sitemap_hint:
+                            size_limit = self.settings.max_sitemap_bytes
+                        else:
+                            size_limit = self.settings.max_html_bytes
                         cl_header = response.headers.get("content-length")
                         if cl_header and cl_header.isdigit() and int(cl_header) > size_limit:
                             mb = int(cl_header) / (1024 * 1024)
@@ -263,7 +287,7 @@ class PoliteFetcher:
 
             if not is_pdf:
                 preview = raw.decode("utf-8", errors="ignore")
-                if is_bot_challenge(status_code, preview):
+                if is_bot_challenge(status_code, preview, final_url):
                     return FetchResult(
                         url=url,
                         final_url=final_url,
@@ -303,11 +327,19 @@ class PoliteFetcher:
             ):
                 logger.info("Detected JS-hydrated shell; trying Playwright fallback for %s", final_url)
                 pw_result = await self._fetch_with_playwright(final_url)
-                if pw_result.crawl_status in {
-                    CrawlStatus.FETCHED,
-                    CrawlStatus.BLOCKED_MANUAL_REQUIRED,
-                }:
+                if pw_result.crawl_status == CrawlStatus.BLOCKED_MANUAL_REQUIRED:
                     return pw_result
+                if pw_result.crawl_status == CrawlStatus.FETCHED:
+                    httpx_len = _visible_body_length(raw)
+                    pw_len = _visible_body_length(pw_result.raw_bytes)
+                    if pw_len > httpx_len:
+                        return pw_result
+                    logger.info(
+                        "Keeping httpx response for %s (Playwright body %d <= httpx body %d chars)",
+                        final_url,
+                        pw_len,
+                        httpx_len,
+                    )
 
             return FetchResult(
                 url=url,
@@ -377,7 +409,7 @@ class PoliteFetcher:
                 finally:
                     await browser.close()
 
-            if is_bot_challenge(status, html):
+            if is_bot_challenge(status, html, final_url):
                 return FetchResult(
                     url=url,
                     final_url=final_url,

@@ -68,6 +68,7 @@ class Settings(BaseSettings):
     # Guardrails against oversized/runaway PDFs and HTML
     max_pdf_bytes: int = Field(default=15 * 1024 * 1024, gt=0, alias="MAX_PDF_BYTES")
     max_html_bytes: int = Field(default=5 * 1024 * 1024, gt=0, alias="MAX_HTML_BYTES")
+    max_sitemap_bytes: int = Field(default=20 * 1024 * 1024, gt=0, alias="MAX_SITEMAP_BYTES")
     max_pdf_pages: int = Field(default=100, ge=1, le=500, alias="MAX_PDF_PAGES")
     max_pdf_parse_seconds: float = Field(default=90.0, gt=0, alias="MAX_PDF_PARSE_SECONDS")
 

@@ -2,8 +2,9 @@ from pathlib import Path
 
 import pytest
 
-from data_extraction.fetcher import looks_like_empty_js_shell
-from data_extraction.models import ProductCategory, SourceType
+from data_extraction.config import Settings
+from data_extraction.fetcher import PoliteFetcher, is_bot_challenge, looks_like_empty_js_shell
+from data_extraction.models import CrawlStatus, FetchResult, ProductCategory, SourceType
 from data_extraction.parser import PdfLimitExceeded, parse_html_document, parse_pdf_document
 from data_extraction.registry import get_bank, load_registry
 
@@ -189,3 +190,88 @@ def test_parse_pdf_rejects_excessive_page_count() -> None:
             product_category=ProductCategory.GENERAL,
             max_pages=3,
         )
+
+
+def test_is_bot_challenge_detects_perfdrive_radware() -> None:
+    assert (
+        is_bot_challenge(
+            200,
+            "<html><body>Redirecting...</body></html>",
+            "https://validate.perfdrive.com/?ssa=abc&ssk=botmanager_support@radware.com",
+        )
+        is True
+    )
+    assert is_bot_challenge(200, "<html><body>Contact botmanager_support@radware.com</body></html>") is True
+    assert is_bot_challenge(200, "<html><body>Savings Account fees Rs. 500</body></html>", "https://www.hdfc.bank.in/savings") is False
+
+
+async def test_fetcher_keeps_httpx_when_playwright_returns_less_text(monkeypatch) -> None:
+    import httpx
+    import respx
+
+    url = "https://www.icici.bank.in/personal-banking/cards/credit-card/rupay-credit-card"
+    static_html = (
+        b"<html><body><main><h1>RuPay Credit Card</h1>"
+        + b"<p>Joining fee Rs 500 plus GST for Coral Credit Card.</p>" * 4
+        + b"</main><div id='__next'></div><script src='/app.js'></script></body></html>"
+    )
+    promo_stub = b"<html><body><main><p>Open a Savings Account</p></main></body></html>"
+
+    fetcher = PoliteFetcher(Settings(RESPECT_ROBOTS_TXT=False, RATE_LIMIT_RPS=100.0))
+
+    async def fake_pw(target_url: str) -> FetchResult:
+        return FetchResult(
+            url=target_url,
+            final_url=target_url,
+            status_code=200,
+            content_type="text/html; charset=utf-8",
+            raw_bytes=promo_stub,
+            fetch_method="playwright",
+            crawl_status=CrawlStatus.FETCHED,
+        )
+
+    monkeypatch.setattr(fetcher, "_fetch_with_playwright", fake_pw)
+
+    with respx.mock(assert_all_called=True) as router:
+        router.get(url).mock(
+            return_value=httpx.Response(
+                200,
+                headers={"content-type": "text/html; charset=utf-8"},
+                content=static_html,
+            )
+        )
+        res = await fetcher.fetch(url)
+
+    assert res.crawl_status == CrawlStatus.FETCHED
+    assert res.fetch_method == "httpx"
+    assert b"Joining fee Rs 500" in res.raw_bytes
+
+
+async def test_fetcher_uses_separate_max_sitemap_bytes_limit() -> None:
+    import httpx
+    import respx
+
+    url = "https://bankofbaroda.bank.in/sitemap.xml"
+    xml_body = b'<?xml version="1.0"?><urlset>' + b"<url><loc>https://bankofbaroda.bank.in/a</loc></url>" * 40 + b"</urlset>"
+    assert len(xml_body) > 500
+
+    fetcher = PoliteFetcher(
+        Settings(
+            RESPECT_ROBOTS_TXT=False,
+            RATE_LIMIT_RPS=100.0,
+            MAX_HTML_BYTES=500,
+            MAX_SITEMAP_BYTES=50000,
+        )
+    )
+    with respx.mock(assert_all_called=True) as router:
+        router.get(url).mock(
+            return_value=httpx.Response(
+                200,
+                headers={"content-type": "application/xml"},
+                content=xml_body,
+            )
+        )
+        res = await fetcher.fetch(url)
+
+    assert res.crawl_status == CrawlStatus.FETCHED
+    assert len(res.raw_bytes) == len(xml_body)
