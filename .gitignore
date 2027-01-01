@@ -17,3 +17,10 @@ extracted-data/
 *.sqlite3
 *.sqlite3-wal
 *.sqlite3-shm
+
+# ML generated datasets, caches, and model weights
+ml/work/
+ml/dist/
+artifacts/
+*.gguf
+*.safetensors

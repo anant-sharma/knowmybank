@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "knowmybank-ml"
+version = "0.1.0"
+description = "Stage 2 dataset curation, Pinecone v2 publishing, Kaggle/Unsloth training notebooks, and evaluation harness for KnowMyBank SLMs (Qwen3-1.7B + LoRA)."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.7.0",
+    "pyyaml>=6.0.1",
+    "numpy>=1.26.0",
+    "httpx>=0.27.0",
+]
+
+[project.optional-dependencies]
+retrieval = [
+    "pinecone>=6.0.0",
+    "fastembed>=0.4.0",
+    "python-dotenv>=1.0.0",
+]
+dev = [
+    "pytest>=8.2.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["datasets", "evals"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
