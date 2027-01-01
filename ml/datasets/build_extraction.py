@@ -60,27 +60,53 @@ def _build_extraction_messages(doc: dict[str, Any], page_number: int, page_md: s
     ]
 
 
-def _stratified_select(items: list[dict[str, Any]], target_count: int) -> list[dict[str, Any]]:
-    """Round-robin pick highest-scoring pages across banks so no single bank dominates."""
+def _normalize_text_key(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
+def _stratified_select(
+    items: list[dict[str, Any]],
+    target_count: int,
+    *,
+    max_per_doc: int | None = None,
+    dedup_source_text: bool = False,
+) -> list[dict[str, Any]]:
+    """Round-robin pick highest-scoring pages across banks so no single bank (or doc) dominates."""
     by_bank: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for item in sorted(items, key=lambda x: (-x["signal_score"], x["doc_id"], x["page_number"])):
         by_bank[item["bank_code"]].append(item)
 
     selected: list[dict[str, Any]] = []
+    doc_counts: Counter[str] = Counter()
+    seen_texts: set[str] = set()
+    cursors: dict[str, int] = {b: 0 for b in by_bank}
     banks = sorted(by_bank.keys())
-    idx = 0
+
     while len(selected) < target_count:
         progressed = False
         for bank in banks:
             bucket = by_bank[bank]
-            if idx < len(bucket):
-                selected.append(bucket[idx])
+            pos = cursors[bank]
+            while pos < len(bucket):
+                cand = bucket[pos]
+                pos += 1
+                doc_id = cand["doc_id"]
+                if max_per_doc is not None and doc_counts[doc_id] >= max_per_doc:
+                    continue
+                if dedup_source_text:
+                    key = _normalize_text_key(cand.get("source_text") or "")
+                    if key in seen_texts:
+                        continue
+                    seen_texts.add(key)
+                selected.append(cand)
+                doc_counts[doc_id] += 1
                 progressed = True
-                if len(selected) >= target_count:
-                    break
+                break
+            cursors[bank] = pos
+            if len(selected) >= target_count:
+                break
         if not progressed:
             break
-        idx += 1
     return selected
 
 
@@ -92,6 +118,7 @@ def build_extraction_queues(
     max_ood_prompts: int = 350,
     gold_in_dist: int = 300,
     gold_ood: int = 100,
+    max_gold_pages_per_doc: int = 3,
     ood_banks: tuple[str, ...] = OOD_HOLDOUT_BANKS,
 ) -> dict[str, Any]:
     docs = [
@@ -157,8 +184,16 @@ def build_extraction_queues(
 
     selected_in_dist = _stratified_select(in_dist_pages, max_in_dist_prompts)
     selected_ood = _stratified_select(ood_pages, max_ood_prompts)
-    gold_queue = _stratified_select(selected_in_dist, gold_in_dist) + _stratified_select(
-        selected_ood, gold_ood
+    gold_queue = _stratified_select(
+        selected_in_dist,
+        gold_in_dist,
+        max_per_doc=max_gold_pages_per_doc,
+        dedup_source_text=True,
+    ) + _stratified_select(
+        selected_ood,
+        gold_ood,
+        max_per_doc=max_gold_pages_per_doc,
+        dedup_source_text=True,
     )
 
     def _write(path: Path, rows: list[dict[str, Any]]) -> None:
@@ -203,12 +238,14 @@ def main() -> None:
     )
     parser.add_argument("--max-in-dist", type=int, default=3500)
     parser.add_argument("--max-ood", type=int, default=350)
+    parser.add_argument("--max-gold-pages-per-doc", type=int, default=3)
     args = parser.parse_args()
     report = build_extraction_queues(
         curated_manifest_path=args.curated_manifest,
         output_dir=args.output_dir,
         max_in_dist_prompts=args.max_in_dist,
         max_ood_prompts=args.max_ood,
+        max_gold_pages_per_doc=args.max_gold_pages_per_doc,
     )
     print(json.dumps(report, indent=2))
 

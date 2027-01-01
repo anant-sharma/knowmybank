@@ -274,6 +274,88 @@ def test_teacher_rate_limiter_and_json_cleaning() -> None:
         assert stats["accepted"] == 1 and stats["rejected"] == 1 and stats["pass_rate"] == 0.5
 
 
+def test_gold_queue_dedup_doc_cap_and_review_triage() -> None:
+    from ml.datasets.build_extraction import EXTRACTION_SYSTEM_PROMPT, _stratified_select
+    from ml.datasets.prepare_human_gold import prepare_human_gold_review
+
+    items = [
+        {"id": "a1", "bank_code": "HDFC", "doc_id": "d1", "page_number": 1, "signal_score": 110, "source_text": "Fee Rs 100"},
+        {"id": "a2", "bank_code": "HDFC", "doc_id": "d1", "page_number": 2, "signal_score": 109, "source_text": "Fee Rs 200"},
+        {"id": "a3", "bank_code": "HDFC", "doc_id": "d1", "page_number": 3, "signal_score": 108, "source_text": "Fee Rs 300"},
+        {"id": "a4", "bank_code": "HDFC", "doc_id": "d2", "page_number": 1, "signal_score": 100, "source_text": "fee rs 100"},  # dup normalized
+        {"id": "b1", "bank_code": "SBI", "doc_id": "s1", "page_number": 1, "signal_score": 90, "source_text": "SBI Fee Rs 50"},
+    ]
+    picked = _stratified_select(items, 5, max_per_doc=2, dedup_source_text=True)
+    picked_ids = [p["id"] for p in picked]
+    assert picked_ids == ["a1", "b1", "a2"], picked_ids
+
+    with tempfile.TemporaryDirectory() as tmp:
+        ds = Path(tmp) / "dataset_a"
+        ds.mkdir()
+        old_msg = [{"role": "system", "content": "OLD PROMPT"}, {"role": "user", "content": "u"}]
+
+        def _row(rid: str, bank: str, doc: str, sha: str, text: str, *, ood: bool = False, title: str = "T", st: str = "soc_pdf"):
+            return {
+                "id": rid,
+                "bank_code": bank,
+                "doc_id": doc,
+                "content_sha256": sha,
+                "source_type": st,
+                "product_category": "savings_account",
+                "title": title,
+                "page_number": 1,
+                "signal_score": 100,
+                "is_ood_holdout": ood,
+                "char_count": len(text),
+                "source_text": text,
+                "label_source": "teacher_pending",
+                "messages": [dict(m) for m in old_msg],
+            }
+
+        gold_rows = [
+            _row("ext::k1::p1", "KOTAK", "k1", "shk1", "Same Kotak text", ood=True, title="Kotak Everyday Plus"),
+            _row("ext::k2::p1", "KOTAK", "k2", "shk2", "Same   Kotak text", ood=True, title="Savings Account Fees and Charges 2026"),
+            _row("ext::h1::p1", "HDFC", "h1", "sh_tr", "Train doc p1"),
+            _row("ext::h1::p2", "HDFC", "h1", "sh_tr", "Train doc p2"),
+            _row("ext::s1::p1", "SBI", "s1", "sh_unseen", "Unseen rejected doc"),
+            _row("ext::s2::p1", "SBI", "s2", "sh_val", "Unseen val doc"),
+        ]
+        (ds / "human_gold_queue_400.jsonl").write_text("\n".join(json.dumps(r) for r in gold_rows) + "\n", encoding="utf-8")
+        (ds / "accepted_train.jsonl").write_text(json.dumps(gold_rows[2]) + "\n", encoding="utf-8")
+        (ds / "accepted_val.jsonl").write_text(json.dumps(gold_rows[5]) + "\n", encoding="utf-8")
+        (ds / "accepted_test.jsonl").write_text("", encoding="utf-8")
+        (ds / "accepted_ood.jsonl").write_text("", encoding="utf-8")
+        (ds / "rejected_a.jsonl").write_text(
+            json.dumps({"id": "ext::s1::p1", "errors": ["fact[0].excerpt_not_in_page"]}) + "\n",
+            encoding="utf-8",
+        )
+        (ds / "rejected_a_ood.jsonl").write_text(
+            json.dumps({"id": "ext::k2::p1", "errors": ["fact[0].value_numbers_not_in_excerpt:['500']"]}) + "\n",
+            encoding="utf-8",
+        )
+        (ds / "raw_teacher_a.jsonl").write_text(
+            json.dumps({"id": "ext::s1::p1", "teacher_model": "m", "teacher_output": '```json\n{"has_extractable_facts": false, "facts": []}\n```'}) + "\n",
+            encoding="utf-8",
+        )
+        (ds / "raw_teacher_a_ood.jsonl").write_text("", encoding="utf-8")
+
+        summary = prepare_human_gold_review(dataset_a_dir=ds)
+        assert summary["system_prompts_synced"] == 6
+        assert summary["duplicates_dropped"] == 1
+        assert summary["dedup_log"][0]["kept_id"] == "ext::k2::p1"
+        assert summary["slices"]["eval_ood_kotak_hsbc"]["count"] == 1
+        assert summary["slices"]["eval_in_dist_unseen"]["count"] == 2
+        assert summary["slices"]["audit_train_exposed"]["count"] == 2
+
+        synced = [json.loads(l) for l in (ds / "human_gold_queue_400.jsonl").read_text().splitlines() if l.strip()]
+        assert all(r["messages"][0]["content"] == EXTRACTION_SYSTEM_PROMPT for r in synced)
+
+        unseen = [json.loads(l) for l in (ds / "gold_review" / "gold_eval_in_dist_unseen.jsonl").read_text().splitlines() if l.strip()]
+        assert unseen[0]["id"] == "ext::s1::p1" and unseen[0]["priority_tier"] == "P1"
+        assert unseen[0]["teacher_draft_parsed"] == {"has_extractable_facts": False, "facts": []}
+        assert unseen[1]["id"] == "ext::s2::p1" and unseen[1]["priority_tier"] == "P3"
+
+
 def run_all() -> None:
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):

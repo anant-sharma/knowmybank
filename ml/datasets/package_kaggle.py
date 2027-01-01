@@ -96,6 +96,11 @@ def package_kaggle_bundle(
         (work_dir / "dataset_a" / "accepted_test.jsonl", bundle_dir / "extractor" / "test_in_dist.jsonl"),
         (work_dir / "dataset_a" / "accepted_ood.jsonl", bundle_dir / "extractor" / "test_ood_kotak_hsbc.jsonl"),
         (work_dir / "dataset_a" / "human_gold_queue_400.jsonl", bundle_dir / "extractor" / "human_gold_queue_400.jsonl"),
+        (work_dir / "dataset_a" / "gold_review" / "gold_eval_ood_kotak_hsbc.jsonl", bundle_dir / "extractor" / "gold_review" / "gold_eval_ood_kotak_hsbc.jsonl"),
+        (work_dir / "dataset_a" / "gold_review" / "gold_eval_in_dist_unseen.jsonl", bundle_dir / "extractor" / "gold_review" / "gold_eval_in_dist_unseen.jsonl"),
+        (work_dir / "dataset_a" / "gold_review" / "gold_audit_train_exposed.jsonl", bundle_dir / "extractor" / "gold_review" / "gold_audit_train_exposed.jsonl"),
+        (work_dir / "dataset_a" / "gold_review" / "human_gold_review_index.csv", bundle_dir / "extractor" / "gold_review" / "human_gold_review_index.csv"),
+        (work_dir / "dataset_a" / "gold_review" / "human_gold_review_summary.json", bundle_dir / "extractor" / "gold_review" / "human_gold_review_summary.json"),
         # Synthesizer (Dataset D)
         (work_dir / "dataset_d" / "accepted_train.jsonl", bundle_dir / "synthesizer" / "sft_train.jsonl"),
         (work_dir / "dataset_d" / "accepted_val.jsonl", bundle_dir / "synthesizer" / "sft_val.jsonl"),
